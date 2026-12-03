@@ -1,0 +1,164 @@
+#include "../CreatureLab/creature.h"
+
+static lab::Creature& simulation(){
+    static lab::Creature instance;
+    return instance;
+}
+static uint16_t pixels[lab::pixelCount];
+
+extern "C" {
+void reset(uint32_t now){simulation().reset(now); }
+void step(uint32_t now){simulation().update(now);}
+// Il pulsante della preview può agganciare il bersaglio prima di seguire il cuore.
+[[clang::export_name("tap_beat")]]
+void tapBeat(){
+    auto &creature=simulation();
+    if(creature.core.state()==creature_lab::State::GiocoFisico&&!creature.rhythm.heartActive){
+        creature.caught=fireflies::target((creature.now-creature.gameAt)*.001f);
+        creature.rhythm.begin(creature.now);
+    }else creature.gesture(lab::lightShake);
+}
+void gesture(int e){simulation().gesture(e);}
+[[clang::export_name("contact_at")]]
+void contactAt(int x,int y){
+    auto &creature=simulation();
+    creature.contactX=int(lab::Creature::clamp(x,0,lab::width-1));
+    creature.contactY=int(lab::Creature::clamp(y,0,lab::height-1));
+    creature.beginTouch(creature.contactX,creature.contactY);
+}
+[[clang::export_name("move_touch")]]
+void moveTouch(int x,int y){simulation().moveTouch(x,y);}
+[[clang::export_name("end_touch")]]
+void endTouch(uint32_t duration){simulation().endTouch(duration);}
+void param(int n,float v){
+    auto &creature=simulation();
+    switch(n){
+        case 0: creature.food=v; break;
+        case 1: creature.energy=v; break;
+        case 2: creature.mood=v; break;
+        case 3: creature.social=v; break;
+        case 4: creature.elasticity=v; break;
+        case 5: creature.speed=v; break;
+        case 6: creature.detail=v; break;
+        case 7: creature.tilt=v; break;
+        case 11: creature.tiltY=v; break;
+        case 8: creature.form=int(v); break;
+        case 9: creature.input.premuto=v!=0; break;
+        case 12: creature.blow.raw=lab::Creature::clamp(v,0,1); break;
+        case 13: creature.blow.near=v!=0; break;
+        case 14: creature.blow.settings.minimum=lab::Creature::clamp(v,.01f,creature.blow.settings.maximum-.01f); break;
+        case 15: creature.blow.settings.maximum=lab::Creature::clamp(v,creature.blow.settings.minimum+.01f,1); break;
+        case 17: creature.blow.settings.growthPerSecond=lab::Creature::clamp(v,0,.5f); break;
+        case 18:
+            creature.blow.settings.maxScale=lab::Creature::clamp(v,1,1.8f);
+            creature.growth=lab::Creature::clamp(creature.growth,1,creature.blow.settings.maxScale);
+            break;
+        case 33: creature.rhythm.settings.tolerance=uint32_t(lab::Creature::clamp(v,30,450)); break;
+        case 34: creature.rhythm.settings.pauseMs=uint32_t(lab::Creature::clamp(v,500,9000)); break;
+        case 36: creature.input.incontroMs=uint32_t(lab::Creature::clamp(v,3000,60000)); break;
+        case 37: creature.input.cooldownIncontroMs=uint32_t(lab::Creature::clamp(v,180000,300000)); break;
+        case 38: creature.simulatedMature=v!=0; break;
+        case 39: creature.rhythm.muted=v!=0; break;
+        case 49: creature.input.sogliaEnergiaGioco=int(lab::Creature::clamp(v,0,100)); break;
+        case 47: creature.rhythm.settings.responseMs=uint32_t(lab::Creature::clamp(v,1000,10000)); break;
+        case 10: creature.input.storm=v!=0?creature_lab::StormMode::Intrusivo:creature_lab::StormMode::Espansivo; break;
+    }
+}
+float get(int n){
+    auto &creature=simulation();
+    switch(n){
+        case 0: return creature.food;
+        case 1: return creature.energy;
+        case 2: return creature.mood;
+        case 3: return creature.social;
+        case 4: return creature.elasticity;
+        case 5: return creature.speed;
+        case 6: return creature.detail;
+        case 7: return creature.tilt;
+        case 11: return creature.tiltY;
+        case 8: return creature.form;
+        case 10: return creature.input.storm==creature_lab::StormMode::Intrusivo;
+        case 14: return creature.blow.settings.minimum;
+        case 15: return creature.blow.settings.maximum;
+        case 17: return creature.blow.settings.growthPerSecond;
+        case 18: return creature.blow.settings.maxScale;
+        case 19: return creature.blow.filtered;
+        case 20: return int(creature.blow.status);
+        case 21: return creature.core.cracks();
+        case 22: return creature.shownScale;
+        case 23: return int(creature.rhythm.phase);
+        case 24: return int(creature.rhythm.result);
+        case 25: return creature.rhythm.motif[0];
+        case 26: return creature.rhythm.motif[1];
+        case 27: return creature.rhythm.measured[0];
+        case 28: return creature.rhythm.measured[1];
+        case 29: return creature.rhythm.stage;
+        case 30: return creature.rhythm.accepted;
+        case 31: {
+            const uint32_t elapsed=creature.now-creature.rhythm.entered;
+            return creature.rhythm.phase==lab::RhythmPhase::pause&&elapsed<creature.rhythm.settings.pauseMs
+                ?creature.rhythm.settings.pauseMs-elapsed:0;
+        }
+        case 32: return creature.rhythm.received;
+        case 33: return creature.rhythm.settings.tolerance;
+        case 34: return creature.rhythm.settings.pauseMs;
+        case 35: return creature.input.stormMs;
+        case 36: return creature.input.incontroMs;
+        case 37: return creature.input.cooldownIncontroMs;
+        case 38: return creature.simulatedMature;
+        case 39: return creature.rhythm.muted;
+        case 40: return creature.rhythm.hz;
+        case 41: return creature.rhythm.soundSequence;
+        case 42: return creature.core.incontroRestante(creature.now,creature.input.cooldownIncontroMs);
+        case 43: return creature.core.ingressoUnisono();
+        case 44: return creature.core.esitoInvito();
+        case 45: return creature.germoglio;
+        case 59: return creature.lastGesture;
+        case 60: return creature.core.healed();
+        case 61: return creature.core.careGoal(creature.now);
+        case 53: return creature.core.soothed();
+        case 54: return creature_lab::Core::calmGroups;
+        case 55: return creature.core.state()==creature_lab::State::Spaventato?
+            creature_lab::Core::fearLimit-creature.core.fearIdle(creature.now):0;
+        case 56: return creature.pokes;
+        case 57: return creature.energyClock;
+        case 58: return creature.distressClock;
+        case 52: return creature.rewardDots;
+        case 51: return creature_lab::hatchTouches;
+        case 50: return creature.rhythm.lastBeat && creature.now-creature.rhythm.lastBeat<170;
+        case 46: return creature.rhythm.accentBeat+1;
+        case 47: return creature.rhythm.settings.responseMs;
+        case 49: return creature.input.sogliaEnergiaGioco;
+        default: return 0;
+    }
+}
+uint16_t* frame(){
+    lab::renderView(pixels,simulation(),lab::View::live);
+    return pixels;
+}
+[[clang::export_name("inspect_frame")]]
+uint16_t* inspectFrame(int state,uint32_t elapsed){
+    using creature_lab::State;
+    if(state<int(State::Sveglio) || state>int(State::Nascita)) return frame();
+    State shown=static_cast<State>(state);
+    simulation().renderFrame(pixels,elapsed,shown,false,false);
+    return pixels;
+}
+[[clang::export_name("comparison_frame")]]
+uint16_t* comparisonFrame(int diagnostic){
+    lab::renderView(pixels,simulation(),diagnostic?lab::View::diagnostic:lab::View::reference);
+    return pixels;
+}
+[[clang::export_name("frame_hash")]]
+uint32_t frameHash(){return lab::frameHash(pixels);}
+[[clang::export_name("frame_width")]]
+int frameWidth(){return lab::width;}
+[[clang::export_name("frame_height")]]
+int frameHeight(){return lab::height;}
+[[clang::export_name("reference_ms")]]
+uint32_t referenceMs(){return lab::referenceMs;}
+[[clang::export_name("core_state")]]
+int coreState(){return int(simulation().core.state());}
+[[clang::export_name("generation")]]
+uint32_t generation(){return simulation().core.generation();}
+}
