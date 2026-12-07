@@ -64,40 +64,57 @@ inline Point hatching(int i,float t,Point awake){
     const float lift=ease((t-5.0f-.36f*unit(i,3))/1.45f);
     return between(feeding,awake,lift);
 }
-// Ogni figura usa una fase comune e corsie vicine: il gruppo resta leggibile.
-inline Point figure(int i,float t,int sequence,uint32_t seed){
-    const int family=((seed&3)+sequence*((seed&4)?3:1))%4;
-    const int parent=i%160, lane=parent%4;
-    const float split=ease((t-.35f)/1.3f)*(i/160);
-    const float a=Tau*(parent/4)/40.f+.82f*t+.055f*lane+.10f*split;
-    const float strand=(lane-1.5f)*3.2f+split*3.4f;
-    float x,y;
-    if(family==0){ // Rosetta che apre i petali.
-      const float r=65+26*wave(4*a+.56f*t)+strand;
-      x=r*wave(a+Tau/4);y=r*wave(a);
-    }else if(family==1){ // Due nastri che si annodano.
-      x=(108+strand)*wave(a);y=(64+strand)*wave(2*a+.42f*wave(t));
-    }else if(family==2){ // Spirali gemelle che si inseguono.
-      const float r=54+42*wave(a)+strand;
-      const float turn=2*a+.46f*t+(lane%2)*Tau/2;
-      x=r*wave(turn+Tau/4);y=r*wave(turn);
-    }else{ // Onda ripiegata in un ventaglio.
-      x=86*wave(a)+18*wave(3*a+.3f*t);
-      y=(46+strand)*wave(3*a)+23*wave(a+.75f*t);
+// Posizioni locali. Ogni individuo conserva gli stessi semi durante l'intera scena.
+inline Point cloud(int i,float t){
+    const float a=Tau*unit(i,2), r=unit(i,8), layer=i%5<3?1.30f:1.f;
+    float x=82*r*layer*wave(a+Tau/4), y=68*r*layer*wave(a);
+    const float breathe=1+.09f*wave(Tau*t/1.5f);
+    for(int k=0;k<3;++k){
+        const float heading=.18f*t+2.1f*k;
+        const float flow=12*wave(.024f*x+.033f*y+.7f*t+1.9f*k);
+        x+=flow*wave(heading+Tau/4);y+=flow*wave(heading);
     }
-    const float spin=.21f*t+sequence*.91f+(seed%97)*.065f;
-    return {x*wave(spin+Tau/4)-y*wave(spin),x*wave(spin)+y*wave(spin+Tau/4)};
+    return {x*breathe+16*wave(.27f*t),y*breathe+10*wave(.31f*t+.8f)};
 }
-inline Point choreography(int i,float t,bool unison,bool intrusive,uint32_t seed){
-    const float age=unison?t:t-3.f;
-    if(age<0)return burst(i,t,intrusive);
-    const float interval=unison?1.5f:2.f;
-    const int section=int(age/interval);
-    const float mix=ease((age-section*interval)/.62f);
-    const Point target=figure(i,t,section,seed);
-    if(mix>=1)return target;
-    const Point from=section?figure(i,t,section-1,seed):burst(i%160,t,intrusive);
-    return between(from,target,mix);
+inline Point massCenter(int group,float t){
+    return {folded(73*group+t*(54+7*group),159),folded(48*group-t*(41+9*group),119)};
+}
+inline Point jelly(int i,float t){
+    const float angle=Tau*unit(i,3), radiusField=unit(i,4);
+    const float r=radiusField*(2-radiusField);
+    const float bend=angle+.21f*wave(2*angle+.51f*t)+.16f*wave(3*angle-.37f*t);
+    const Point field={195*r*wave(bend+Tau/4),150*r*wave(bend)};
+    const float dist=bounded((field.x*field.x+field.y*field.y)/26300.f);
+    const float u=bounded((t-.36f*dist)/(1.64f-.36f*dist));
+    const float radial=Tau*unit(i,16);
+    const float radius=112*unit(i,13)*(1+.07f*wave(5*radial+.8f*t));
+    const Point dome={radius*wave(radial+Tau/4),radius*wave(radial)};
+    const Point opening=between(dome,field,ease((u-.23f)/.35f));
+    const float over=.60f+.50f*unit(i,6);
+    const float launch=(1+over)*ease(u/.66f)-over*ease((u-.66f)/.34f);
+    const Point entry={opening.x*launch,opening.y*launch};
+    if(t<1.6f)return entry;
+    const int group=i%3, role=i%5;
+    const float lag=role<2?0:.35f+.45f*unit(i,10);
+    const Point hub=massCenter(group,t-lag);
+    const float edge=bounded((hub.x*hub.x/25281.f-.62f)/.38f)+bounded((hub.y*hub.y/14161.f-.62f)/.38f);
+    Point dest=field;
+    if(role<2){
+        const float swirl=bend+.7f*t+1.6f*r+.4f*wave(t+group);
+        const float reach=(22+57*edge)*r*(1+.27f*wave(3*swirl-.61f*t));
+        dest={hub.x+reach*wave(swirl+Tau/4),hub.y+reach*wave(swirl)};
+    }else if(role<4){
+        dest={field.x*.85f+.35f*hub.x,field.y*.85f+.35f*hub.y};
+    }
+    const float beats=(t-2.2f-.19f*dist)*.75f;
+    if(beats>0){
+        const float f=beats-int(beats);
+        const float pulse=-.16f*ease(f/.12f)+.60f*ease((f-.12f)/.11f)-.44f*ease((f-.23f)/.67f);
+        const float weight=(role<2?1.f:role<4?.52f:.09f)*(int(beats)%4==3?1.4f:1.f);
+        dest.x*=1+pulse*weight;dest.y*=1+pulse*weight;
+    }
+    dest.x+=2*wave(11*t+i);dest.y+=2*wave(13*t+i*.7f);
+    return between(entry,dest,ease((t-2)/.48f));
 }
 inline Point shiver(int i,float t,float amplitude){
     return {amplitude*wave(31*t+i)*wave(8*t+i*.7f),

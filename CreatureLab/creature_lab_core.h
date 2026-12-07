@@ -14,7 +14,7 @@ enum class Visual : uint8_t {
 
 constexpr uint32_t sickFallMs=1500;
 
-constexpr int hatchTouches=6;
+constexpr int hatchTouches=3;
 
 struct Input {
     int energia = 100;
@@ -29,8 +29,9 @@ struct Input {
     bool invito = false;    // Impulso
     bool soffio = false;
     float soffioMs = 0;
-    bool eggTap = false, carezza=false, wake=false, tired=false;
-    static constexpr uint32_t stormMs = 10000;
+    bool sleepFright=false, fearOverload=false;
+    bool shaken=false, eggTap = false, carezza=false, wake=false, tired=false;
+    static constexpr uint32_t stormMs = 16000;
     uint32_t incontroMs = 8000;
     uint32_t cooldownIncontroMs = 240000;
     int sogliaEnergiaGioco = 30;
@@ -69,7 +70,7 @@ public:
 
     State state() const { return state_; }
     uint32_t generation() const { return generation_; }
-    static constexpr int calmGroups=10;
+    static constexpr int calmGroups=3;
     static constexpr uint32_t fearLimit=20000;
     int healed() const {return healed_;}
     int careGoal(uint32_t now) const {int n=1+(now-entered_)/10000;return n<3?3:n;}
@@ -90,7 +91,7 @@ public:
         Effects effects;
         const uint32_t age = now - entered_;
         if (state_ == State::Morto) {
-            if (held(now, in.premuto)) {
+            if (in.shaken) {
                 reset(now, generation_ + 1);
                 effects.rinato = true;
             }
@@ -98,9 +99,9 @@ public:
         }
 
         if (state_ == State::Nessuno || state_ == State::Nascita) {
-            if(in.eggTap && cracks_<hatchTouches){
+            if((in.eggTap||in.shaken) && cracks_<hatchTouches){
                 if(!cracks_)enter(State::Nascita,now);
-                ++cracks_; crackAt_=now;
+                cracks_=in.shaken?hatchTouches:cracks_+1; crackAt_=now;
             }
             if(cracks_==hatchTouches && now-crackAt_>=hatchMs){
                 birthAt_=now;
@@ -118,14 +119,17 @@ public:
                 enter(viva_.state, now - viva_.age);
                 incontroTerminato_ = now;
                 incontroCooldown_ = true;
-                trace_ = true;
+                trace_ = false;
                 traceAt_ = now;
             }
             return effects;
         }
 
+        if(state_==State::Storm && in.scossaForte){
+            saveHealthy(now); enter(State::Spaventato,now); return effects;
+        }
         if(in.nutrimento>=20 || (recovering_ && now-recoveredAt_>=30000)) recovering_=false;
-        if(in.nutrimento<20 && !recovering_ && state_!=State::Malato){
+        if(((in.nutrimento<20&&!recovering_)||in.energia<=10) && state_!=State::Malato){
             enter(State::Malato,now);
             return effects;
         }
@@ -175,12 +179,14 @@ public:
             if (age >= in.stormMs) enter(State::Sveglio, now);
             break;
         case State::Dorme:
-            if (in.wake||(!in.coperto&&in.energia>=100)){
+            if(in.sleepFright){ignoreCover_=in.coperto; enter(State::Spaventato,now);}
+            else if (in.wake||(in.energia>=100&&age>=10000)){
                 ignoreCover_=in.coperto; enter(State::Sveglio, now);
             }
             break;
         case State::Spaventato:
-            if(in.carezza){
+            if(in.fearOverload){enter(State::Malato,now);}
+            else if(in.carezza){
                 strokes_[soothed_++]=now;
                 if(soothed_==calmGroups)enter(State::Sveglio,now);
             }else if(fearIdle(now)>=fearLimit) enter(State::Malato,now);
@@ -239,20 +245,9 @@ private:
         if(state==State::Spaventato)soothed_=0;
         state_ = state;
         entered_ = at;
-        holding_ = false;
     }
 
-    bool held(uint32_t now, bool level) {
-        if (!level) {
-            holding_ = false;
-            return false;
-        }
-        if (!holding_) {
-            holding_ = true;
-            heldAt_ = now;
-        }
-        return now - heldAt_ >= 5000;
-    }
+
 
     Config config_;
     State state_ = State::Nessuno;
@@ -267,7 +262,6 @@ private:
     History viva_{State::Sveglio, 0};
     uint32_t generation_ = 1;
     uint32_t entered_ = 0;
-    uint32_t heldAt_ = 0;
     uint32_t birthAt_ = 0;
     uint32_t cooldownAt_ = 0;
     uint32_t traceAt_ = 0;
@@ -275,7 +269,6 @@ private:
     bool incontroCooldown_ = false;
     int ingressoUnisono_ = 0;
     int esitoInvito_ = 0;
-    bool holding_ = false;
     bool ignoreCover_=false;
     bool birth_ = true;
     bool cooldown_ = false;

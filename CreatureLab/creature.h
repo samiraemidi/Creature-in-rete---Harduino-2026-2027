@@ -9,6 +9,7 @@
 #endif
 #include "creature_lab_core.h"
 #include "fireflies.h"
+#include "swarm_audio.h"
 
 namespace lab {
 constexpr int width=creature_lab::Width, height=creature_lab::Height;
@@ -16,6 +17,8 @@ constexpr int centerX=creature_lab::CenterX, centerY=creature_lab::CenterY;
 constexpr int pixelCount=width*height;
 constexpr uint32_t referenceMs=2000;
 
+constexpr int winningBeats=5;
+constexpr creature_lab::Rgb gamePalette[]={{255,124,27},{255,224,45},{62,235,105},{52,200,255},{255,119,181},{170,94,255}};
 enum Gesture { caress, shake, feed, cover, voice, uncover, play, invite, lightShake, contact };
 
 enum class RhythmPhase { idle, call, echo, pause, result, capture, replay };
@@ -72,17 +75,17 @@ struct Rhythm {
     }
     const int32_t offset=int32_t(now-due);
     if(offset < -int32_t(settings.tolerance)||offset>int32_t(settings.tolerance)){
-      if(started)mistake(now,RhythmResult::timing);
+      mistake(now,RhythmResult::timing);
       return;
     }
     if(!started){started=true;firstHitAt=now;}
     due+=period;
     if(accepted){measured[0]=measured[1];measured[1]=now-lastGesture;}
-    lastGesture=now;
+    lastGesture=now;errorShown=false;
     ++accepted;
-    if(stage<accepted/2)stage=accepted/2;
+    if(stage<(accepted+1)/2)stage=(accepted+1)/2;
     result=RhythmResult::correct;
-    if(accepted==6){success=true; result=RhythmResult::success;}
+    if(accepted==winningBeats){success=true; result=RhythmResult::success;}
   }
   void stop(){
     heartActive=false; started=false; phase=RhythmPhase::idle;
@@ -166,7 +169,7 @@ struct SwarmSink {
 };
 
 // Morbido anche sul display nativo: copertura frazionaria e luce interna continua.
-inline void drawEmber(SwarmSink &sink,float cx,float cy,float radius,float phase,float opacity,float alarm=0){
+inline void drawEmber(SwarmSink &sink,float cx,float cy,float radius,float phase,float opacity,float alarm=0,creature_lab::Rgb ink=fireflies::orange){
   using namespace creature_lab::detail;
   const float skew=.055f*wave(phase);
   const int margin=int(radius*1.6f)+2;
@@ -183,9 +186,9 @@ inline void drawEmber(SwarmSink &sink,float cx,float cy,float radius,float phase
       auto &pixel=sink.pixels[y*width+x];
       const float inner=fireflies::bounded(1-d);
       const auto mix=[alpha](int from,float to){return uint8_t(from+(to-from)*alpha);};
-      pixel=creature_lab::rgb565({mix((pixel>>11)*255/31,255*sink.light),
-        mix(((pixel>>5)&63)*255/63,(107+75*inner)*(1-.9f*alarm)*sink.light),
-        mix((pixel&31)*255/31,(18+46*inner)*(1-.8f*alarm)*sink.light)});
+      pixel=creature_lab::rgb565({mix((pixel>>11)*255/31,ink.r*sink.light),
+        mix(((pixel>>5)&63)*255/63,(ink.g+(255-ink.g)*.42f*inner)*(1-.9f*alarm)*sink.light),
+        mix((pixel&31)*255/31,(ink.b+(255-ink.b)*.22f*inner)*(1-.8f*alarm)*sink.light)});
     }
   }
 }
@@ -240,15 +243,16 @@ inline void drawMembrane(uint16_t* out,int taps,float clock,float age){
       const float winding=base+twist*x+arch*(.65f+tension*.65f+ripple*.16f);
       const float depth=wave(winding), y=wave(winding+Tau*.25f);
       const float px=centerX+radius*(x+.24f*arch*arch*depth);
-      const float py=centerY+radius*arch*y+arch*arch*ripple*(4+6*tension);
+      const float py=centerY+radius*arch*y+arch*arch*ripple*(8+10*tension);
       const float sparkle=bounded(1-steps*(u>glint?u-glint:glint-u));
-      silkPixel(out,px,py,intact*(.09f+.12f*seed+.77f*sparkle),ink);
+      silkPixel(out,px,py,intact*(.09f+.12f*seed+.34f*(ripple*ripple)),ink);
+      if(sparkle>0)silkPixel(out,px,py,intact*.92f*sparkle,white);
     }
     for(int side=-1;side<=1;side+=2){
       for(int j=0;j<=84;++j){
         const float u=j/84.f;
         const Point root=rootPoint(i,side,radius,u);
-        silkPixel(out,centerX+root.x,centerY+root.y,
+        silkPixel(out,centerX+root.x,centerY+root.y+1.4f*u*(1-u)*wave(clock*.85f+u*5+side),
           intact*(j==84?.66f:.08f+.06f*(1-u)),ink);
       }
     }
@@ -334,6 +338,51 @@ struct Creature {
   float energy=100, food=85, mood=90, social=65;
   float elasticity=.55f, speed=1, detail=.65f, tilt=0, tiltY=0;
   int form=0, pokes=0, rewardDots=0;
+  int invitationColor=0,stormColor=0;
+  static constexpr uint32_t awakeEnergyMs=60000, sleepEnergyMs=10000;
+  uint32_t participatedAt=0, previousTap=0, panicAt=0;
+  static constexpr uint32_t doubleTapMs=300, panicMs=250;
+  int wrongTaps=0;
+  bool panic=false;
+  struct StrokePoint {int16_t x,y;uint32_t at;};
+  StrokePoint trail[20]{};
+  unsigned trailCursor=0,trailLength=0;
+  void rememberStroke(int x,int y){
+    trail[trailCursor]={int16_t(x),int16_t(y),now};
+    trailCursor=(trailCursor+1)%20;
+    if(trailLength<20)++trailLength;
+  }
+  void paintStroke(uint16_t* out) const {
+    for(unsigned k=1;k<trailLength;k++){
+      const auto a=trail[(trailCursor+20-trailLength+k-1)%20],b=trail[(trailCursor+20-trailLength+k)%20];
+      const uint32_t age=now-b.at;
+      if(age>=460)continue;
+      const int dx=b.x-a.x,dy=b.y-a.y;
+      const int length=(dx<0?-dx:dx)+(dy<0?-dy:dy);
+      for(int j=0;j<=length;j+=2){
+        const float u=length?float(j)/length:0;
+        silkPixel(out,a.x+dx*u,a.y+dy*u,.42f*(1-age/460.f),{108,168,173});
+      }
+    }
+  }
+  creature_lab::Rgb memoryInk(int i) const {return gamePalette[((i-1)/5)%6];}
+  void restoreWins(int wins){
+    rewardDots=wins*5;invitationColor=wins%6;
+  }
+  fireflies::Point invitation() const {
+    using namespace fireflies;
+    const float t=now*.001f;
+    Point p={85*wave(.61f*t)+12*wave(1.13f*t),56*wave(.83f*t+.8f)};
+    return between(p,bed(0,sleepSeed),ease((32-energy)/3.f));
+  }
+  bool onInvitation(int x,int y) const {
+    const auto p=invitation();
+    const float dx=x-centerX-p.x,dy=y-centerY-p.y;
+    if(dx*dx+dy*dy<=26*26)return true;
+    if(drawnState!=int(creature_lab::State::Sveglio)||!lastCount)return false;
+    const int sx=x-lastHeads[0].x,sy=y-lastHeads[0].y;
+    return sx*sx+sy*sy<=26*26;
+  }
   bool fleeing=false;
   uint32_t energyClock=0, distressClock=0;
   uint32_t foodClock=0, solitudeClock=0, boredomClock=0;
@@ -357,10 +406,10 @@ struct Creature {
     using creature_lab::State;
     return core.state()!=State::Nessuno&&core.state()!=State::Nascita&&core.state()!=State::Morto;
   }
-  bool earlyWake=false,wasCovered=false;
+  bool earlyWake=false;
   float resting=0,illnessAtDeath=0;
   uint32_t fleeAt=0,sleepSeed=0,fearAt=0;
-  bool finishingCalm=false;
+  bool finishingCalm=false, newlyBorn=false;
   creature_lab::Input input;
   creature_lab::Core core{};
   uint32_t now=0, touchAt=0;
@@ -368,6 +417,7 @@ struct Creature {
   int accent=caress;
   Blow blow;
   Rhythm rhythm;
+  SwarmAudio audio;
   struct PixelPoint { int16_t x,y; int8_t vx,vy; };
   mutable uint32_t lastDrawAt=0;
   mutable PixelPoint lastHeads[160]{}, entryHeads[160]{};
@@ -378,7 +428,7 @@ struct Creature {
   fireflies::Point caught{};
   float growth=1, shownScale=0;
   uint32_t shakeAt=0, lastEncounterBeat=0;
-  bool shakeActive=false, lightQueued=false, contactQueued=false;
+  bool rhythmTap=false, shakeActive=false, lightQueued=false, contactQueued=false;
   bool simulatedMature=false, matureMeeting=false, germoglio=false, inherited=false;
   bool encounterTrace=false;
   int contactX=centerX, contactY=centerY;
@@ -405,29 +455,57 @@ struct Creature {
   }
   uint32_t recoveryAt[16]={};
   int lastGesture=-1, dragDistance=0;
-  bool touchBeganAwake=false;
+  bool touchBeganAwake=false, fearTouch=false, holding=false;
+  int fingerX=centerX,fingerY=centerY, pathLength=0, fearTaps=0;
+  uint32_t holdStart=0, irritatedAt=0, tippedMs=0;
+  float curiosity=0, roll=0, rollVelocity=0, rollY=0, velocityY=0, overturn=0;
+  fireflies::Point sleepingPlace(int i) const {
+    auto p=fireflies::bed(i,sleepSeed);
+    p.x=clamp(p.x+roll*(.55f+.45f*fireflies::unit(i,2)),-155,155);
+    p.y=clamp(p.y+rollY*(.8f+.2f*fireflies::unit(i,10)),-115,118);
+    p.y-=clamp((roll>0?roll:-roll)*.12f-(155-(p.x>0?p.x:-p.x)),0,19)*fireflies::unit(i,8);
+    return p;
+  }
   void beginTouch(int x,int y){
-    contactX=x;contactY=y;dragDistance=0;
+    holding=true;holdStart=now;fingerX=x;fingerY=y;pathLength=0;
+    fearTouch=core.state()==creature_lab::State::Spaventato;
+    contactX=x;contactY=y;dragDistance=0;trailLength=0;rememberStroke(x,y);
     touchBeganAwake=core.state()==creature_lab::State::Sveglio;
-    if(touchBeganAwake){fleeing=true;fleeAt=now;}
-    else gesture(contact);
+    if(touchBeganAwake){
+      if(onInvitation(x,y)&&energy>input.sogliaEnergiaGioco){
+        touchBeganAwake=false;gesture(play);
+      }else{fleeing=true;fleeAt=now;}
+    }
+    else if(!fearTouch)gesture(contact);
   }
   void moveTouch(int x,int y){
     int dx=x-contactX,dy=y-contactY;
     int distance=(dx<0?-dx:dx)+(dy<0?-dy:dy);
+    const auto &last=trail[(trailCursor+19)%20];
+    if((x-last.x)*(x-last.x)+(y-last.y)*(y-last.y)>=9){
+      pathLength+=(x>last.x?x-last.x:last.x-x)+(y>last.y?y-last.y:last.y-y);
+      rememberStroke(x,y);
+    }
+    fingerX=x;fingerY=y;
     if(distance>dragDistance)dragDistance=distance;
   }
   void endTouch(uint32_t duration){
-    if(dragDistance>40){if(duration>=270)gesture(caress);}
+    holding=false;
+    if(dragDistance>40||(pathLength>=48&&dragDistance>=10)){
+      if(duration>=270)gesture(caress);
+    }else if(fearTouch&&duration<450&&core.state()==creature_lab::State::Spaventato)gesture(contact);
     else if(touchBeganAwake&&core.state()==creature_lab::State::Sveglio)
-      gesture(duration>=1000?play:contact);
+      {if(duration<450)gesture(contact);}
     touchBeganAwake=false;
   }
   void gesture(int event){
     lastGesture=event;
     switch(event){
       case caress: input.carezza=true; if(hasHatched()){changeNeed(2,mood,5,stroke);changeNeed(3,social,1,stroke);solitudeClock=0;}accent=caress;touchQueued=true;break;
-      case shake: input.scossaForte=true;break;
+      case shake:
+        if(core.state()==creature_lab::State::GiocoFisico)lightQueued=true;
+        else input.scossaForte=true;
+        break;
       case feed: break;
       case cover: input.coperto=true;break;
       case voice: if(hasHatched()){changeNeed(3,social,3,speech);solitudeClock=0;}accent=voice;touchQueued=true;break;
@@ -440,17 +518,15 @@ struct Creature {
       case lightShake: lightQueued=true;break;
       case contact:
         contactQueued=true;
+        if(core.state()==creature_lab::State::Spaventato){++fearTaps;irritatedAt=now;}
         if(core.state()==creature_lab::State::Dorme)input.wake=true;
         if(core.state()==creature_lab::State::Sveglio){
-          fleeing=true;fleeAt=now;
-          if(++pokes>=5)input.scossaForte=true;
+          if(!touchBeganAwake){fleeing=true;fleeAt=now;}
+          if(pokes&&now-previousTap<=doubleTapMs)input.scossaForte=true;
+          pokes=1;previousTap=now;
         }
         if(core.state()==creature_lab::State::Storm)input.scossaForte=true;
-        if(core.state()==creature_lab::State::GiocoFisico&&!rhythm.heartActive){
-          const auto p=fireflies::target((now-gameAt)*.001f);
-          const float dx=contactX-centerX-p.x, dy=contactY-centerY-p.y;
-          if(dx*dx+dy*dy<=18*18){caught=p;rhythm.begin(now);}
-        }
+        if(core.state()==creature_lab::State::GiocoFisico&&rhythm.heartActive)rhythmTap=true;
         if(core.state()==creature_lab::State::Unisono)rhythm.muted=!rhythm.muted;
 
         accent=caress;touchQueued=true;break;
@@ -462,18 +538,45 @@ struct Creature {
     const uint32_t elapsed=dt;
     using creature_lab::State;
     const auto previous=core.state();
+    input.shaken=input.scossaForte||lightQueued;
+    if(holding&&!input.premuto&&now-holdStart>0)holding=false;
+    const bool exploring=holding&&touchBeganAwake&&previous==State::Sveglio&&dragDistance<15;
+    curiosity+=((exploring?clamp((now-holdStart)/2000.f,0,1):0)-curiosity)*smoothing(dt,exploring?80:360);
+    if(previous==State::Dorme){
+      const float seconds=clamp(dt*.001f,0,.1f);
+      rollVelocity+=(tilt*155-rollVelocity)*smoothing(dt,350);
+      roll=clamp(roll+rollVelocity*seconds,-300,300);
+      velocityY+=((.17f+tiltY)*125-velocityY)*smoothing(dt,360);
+      rollY=clamp(rollY+velocityY*seconds,-228,0);
+      tippedMs=(overturn>.60f||tilt*tilt+tiltY*tiltY>.67f)?tippedMs+dt:0;
+    }else tippedMs=0;
+    input.sleepFright=tippedMs>=220;
+    input.fearOverload=fearTaps>=3;
+    if(pokes&&now-previousTap>doubleTapMs)pokes=0;
+    if(panic&&previous==State::GiocoFisico&&now-panicAt>=panicMs)input.scossaForte=true;
     if(input.scossaForte){shakeAt=now;shakeActive=true;rhythm.stop();}
-    const int priorHits=rhythm.accepted;
-    if(!input.scossaForte){
-      const bool light=lightQueued&&(previous==State::Sveglio||previous==State::GiocoFisico);
+    const int priorHits=rhythm.accepted, cracksBefore=core.cracks();
+    const uint32_t priorSound=rhythm.soundSequence;
+    const bool strokeSound=input.carezza, tapSound=contactQueued, voiceSound=touchQueued&&accent==voice;
+    const bool hadError=rhythm.errorShown;
+    const uint32_t priorError=rhythm.errorAt;
+    if(!input.scossaForte&&!panic){
+      const bool light=(lightQueued||rhythmTap)&&(previous==State::Sveglio||previous==State::GiocoFisico);
       rhythm.update(now,previous==State::GiocoFisico,light,contactQueued||touchQueued);
+      if(previous==State::GiocoFisico&&light){
+        if(rhythm.lastGesture==now&&rhythm.accepted>0)wrongTaps=0;
+        else if(rhythmTap&&++wrongTaps>=3){
+          panic=true;panicAt=now;rhythm.mistake(now,RhythmResult::timing);
+        }
+      }
     }
-    input.ritmoScaduto=rhythm.started&&now-rhythm.firstHitAt>=120000;
+    if(previous==State::GiocoFisico&&(rhythmTap||lightQueued))participatedAt=now;
+    input.ritmoScaduto=previous==State::GiocoFisico&&now-participatedAt>=10000;
     input.ritmoCompletato=rhythm.success&&!input.scossaForte;
     if(input.ritmoCompletato)rhythm.success=false;
     const float ex=(contactX-centerX)/(fireflies::bubbleRadius+2), ey=(contactY-centerY)/(fireflies::bubbleRadius+2);
     input.eggTap=contactQueued && ex*ex+ey*ey<=1;
-    lightQueued=contactQueued=false;
+    rhythmTap=lightQueued=contactQueued=false;
     if(shakeActive&&now-shakeAt>=770)shakeActive=false;
     blow.update(elapsed);
     input.soffio=blow.status==BlowStatus::valid;
@@ -485,9 +588,9 @@ struct Creature {
     }
     if(touched&&now-touchAt>=600)touched=false;
     const int populationBefore=int(food);
-    if(hasHatched())changeNeed(0,food,-ticks(foodClock,dt,10000),metabolism);
+    if(hasHatched()&&previous!=State::Dorme)changeNeed(0,food,-ticks(foodClock,dt,10000),metabolism);
     if(previous==State::GiocoFisico && rhythm.accepted>priorHits)changeNeed(0,food,2,beat);
-    if(input.ritmoCompletato&&previous==State::GiocoFisico)changeNeed(0,food,5,victory);
+
     if(previous==State::Sveglio||previous==State::Annoiato){
       changeNeed(2,mood,-ticks(boredomClock,dt,20000),boredom);
       changeNeed(3,social,-ticks(solitudeClock,dt,30000),solitude);
@@ -496,11 +599,11 @@ struct Creature {
                       previous==State::GiocoFisico||previous==State::Storm;
     if(active||previous==State::Dorme){
       energyClock+=dt;
-      const uint32_t ticks=energyClock/15000;
-      energyClock%=15000;
+      const uint32_t ticks=energyClock/(previous==State::Dorme?sleepEnergyMs:awakeEnergyMs);
+      energyClock%=previous==State::Dorme?sleepEnergyMs:awakeEnergyMs;
       if(ticks){
         changeNeed(1,energy,previous==State::Dorme?int(ticks):-int(ticks),previous==State::Dorme?sleep:activity);
-        earlyWake=false;
+        if(energy>=30)earlyWake=false;
       }
     }
     if(previous==State::Spaventato||previous==State::Malato){
@@ -512,8 +615,7 @@ struct Creature {
         changeNeed(1,energy,-int(loss),illness);
       }
     }
-    if(previous==State::Dorme&&wasCovered&&!input.coperto)input.wake=true;
-    wasCovered=input.coperto;
+
     input.tired=energy<30&&!earlyWake;
     resting+=(100-energy-resting)*smoothing(dt,230);
     input.energia=int(clamp(energy,0,100)+.5f);
@@ -525,27 +627,32 @@ struct Creature {
     input.carezza=input.gioco=input.scossaForte=input.invito=false;
     const auto state=core.state();
     if(previous==State::GiocoFisico&&state==State::Storm){
-      rewardDots=int(clamp(rewardDots+5,0,food));
-      changeNeed(2,mood,6,victory);
+      stormColor=invitationColor;
+      invitationColor=(invitationColor+1)%6;
+      rewardDots+=5;
+      changeNeed(1,energy,-20,victory);
+      changeNeed(2,mood,20,victory);
+      changeNeed(0,food,20,victory);
     }
-    if(hasHatched()&&rewardDots>int(food))rewardDots=int(food);
+
     if(state==State::Morto&&previous!=state)finalPopulation=populationBefore;
     if(state==State::Unisono&&previous!=state){changeNeed(3,social,8,meeting);solitudeClock=0;}
     if(state!=previous){
       if(state==State::Morto)illnessAtDeath=previous==State::Malato?(now-transitionAt)*.001f:0;
       distressClock=0;
-      if(state==State::Dorme){sleepSeed=now;energyClock=0;}
+      if(state==State::Dorme){roll=rollVelocity=rollY=velocityY=0;sleepSeed=now;energyClock=0;}
       if(previous==State::Dorme){earlyWake=energy<30;energyClock=0;}
     }
     input.wake=false;
     if(state!=previous){
-      if(state==State::Spaventato)fearAt=now;
+      if(state==State::Spaventato){fearAt=now;fearTaps=0;}
+      newlyBorn=previous==State::Nascita&&state==State::Sveglio;
       finishingCalm=previous==State::Spaventato&&state==State::Sveglio;
     }
-    if(state!=previous){pokes=0;fleeing=false;transitionAt=now;}
+    if(state!=previous){panic=false;wrongTaps=0;pokes=0;fleeing=false;transitionAt=now;}
     if(state==State::GiocoFisico&&previous!=state){
       shownHits=0; rhythm.accepted=0;
-      gameAt=now; rhythm.stop();
+      participatedAt=gameAt=now; rhythm.stop(); caught=invitation(); rhythm.begin(now);
     }
     if(previous==State::GiocoFisico)shownHits+=(rhythm.accepted-shownHits)*smoothing(dt,155);
     if(previous==State::GiocoFisico&&state!=previous)rhythm.stop();
@@ -566,11 +673,22 @@ struct Creature {
       if(matureMeeting)germoglio=true;
     }
     if(state==State::Nascita&&previous!=state)rhythm.pulse(now,392);
+    if(core.cracks()>cracksBefore){
+      const int cracks=core.cracks();
+      audio.strike(240+32*cracks,cracks==creature_lab::hatchTouches?.48f:1.13f,cracks==creature_lab::hatchTouches?.64f:.19f,cracks==creature_lab::hatchTouches?.69f:.19f);
+    }else if(previous==State::GiocoFisico&&rhythm.accepted>priorHits)
+      audio.strike(375+62*rhythm.accepted,1.43f,state==State::Storm?.38f:.21f,.08f);
+    else if(previous!=state)audio.transition(state);
+    else if(rhythm.errorShown&&(!hadError||priorError!=rhythm.errorAt))audio.strike(330,.43f,.14f,.72f);
+    else if(rhythm.soundSequence!=priorSound)audio.strike(rhythm.hz,state==State::Unisono?1.12f:.55f,.14f,.08f);
+    else if(hasHatched()&&strokeSound)audio.strike(245,1.47f,.39f,.08f);
+    else if(hasHatched()&&voiceSound)audio.strike(294,1.18f,.26f,.13f);
+    else if(tapSound&&state==State::Sveglio)audio.strike(192,.48f,.22f,.54f);
     mood=clamp(mood+effects.deltaUmore,0,100);
     shownScale+=(growth-shownScale)*smoothing(elapsed,93);
     if(effects.rinato){
       const creature_lab::Input defaults;
-      rewardDots=0;energyClock=distressClock=0;earlyWake=false;resting=0;energy=defaults.energia;
+      energyClock=distressClock=0;earlyWake=false;resting=0;energy=defaults.energia;
       mood=defaults.umore;
       food=defaults.nutrimento;
       social=65;
@@ -579,6 +697,7 @@ struct Creature {
       touched=false;
       growth=1;
       shownScale=0;
+      restoreWins(0);
       rhythm.stage=0;
       rhythm.accepted=0;
       rhythm.stop();
@@ -592,6 +711,7 @@ struct Creature {
     const auto state=core.state();
     const auto frame=core.frame(now,int(clamp(food,0,100)+.5f));
     draw(out,state,frame.visual,frame.elapsedMs,true);
+    paintStroke(out);
   }
 
   void renderFrame(uint16_t* out,uint32_t elapsed,creature_lab::State state,bool,bool) const {
@@ -607,8 +727,7 @@ struct Creature {
     using creature_lab::State; using creature_lab::Visual;
     using namespace creature_lab::detail;
     const float seconds=elapsed*.001f;
-    const float flash=live&&rhythm.flashed&&now-rhythm.flashAt<300
-      ?1-(now-rhythm.flashAt)/300.f:0;
+
 
     float scale=1, spread=1, light=1;
     int ox=0,oy=0;
@@ -618,7 +737,7 @@ struct Creature {
       spread=.86f+clamp(social,0,100)*.0022f;
       light=.45f+clamp(mood,0,100)*.0055f;
       if(live&&input.coperto)light*=.36f;
-      if(live&&touched)scale+=.10f*elasticity*(1-(now-touchAt)/600.f);
+      if(live&&touched)scale+=.045f*elasticity*wave(Tau*.5f*(now-touchAt)/600.f);
       if(live&&shakeActive){
         const float a=(now-shakeAt)/770.f;
         ox=int(7*wave(a*52)*(1-a)*(1-a));
@@ -642,7 +761,7 @@ struct Creature {
     }
     {
       using namespace fireflies;
-      sink.clear(state==State::Unisono?white:creature_lab::Rgb{0,0,0});
+      sink.clear({0,0,0});
       const bool game=state==State::GiocoFisico, storm=state==State::Storm;
       const bool unison=state==State::Unisono, sleeping=state==State::Dorme;
       const bool sickState=state==State::Malato, dead=state==State::Morto;
@@ -658,7 +777,7 @@ struct Creature {
       const float eased=settle*settle*(3-2*settle);
       const float hits=live?shownHits:0;
       const float beatAge=(age-.65f)/(Rhythm::period*.001f);
-      const float alarm=heart&&live&&rhythm.errorShown?1-ease((now-rhythm.errorAt)/430.f):0;
+      const float alarm=game&&panic?1:heart&&live&&rhythm.errorShown?1-ease((now-rhythm.errorAt)/430.f):0;
       const float joltX=alarm*4*wave(1.3f+(now-rhythm.errorAt)*.073f);
       const float joltY=alarm*3*wave(.6f+(now-rhythm.errorAt)*.098f);
       const float pulse=wave(Tau*(beatAge+.25f));
@@ -666,47 +785,129 @@ struct Creature {
       const float thump=crest*crest*crest;
       const float hitPhase=live&&rhythm.accepted?bounded((now-rhythm.lastGesture)/420.f):0;
       const float response=4*hitPhase*(1-hitPhase);
-      const float radius=heart?(1+eased*(-.69f+.142f*hits+.065f*response))*(1-.38f*alarm):1;
+      const float radius=heart?(1+eased*(-.53f+.17f*hits+.07f*response+.12f*thump))*(1-.38f*alarm):1;
       const float size=screenSpace?1:sink.scale;
       const float stretch=screenSpace?1:sink.spread;
       const int offsetX=screenSpace?0:ox, offsetY=screenSpace?0:oy;
       const float awakeScale=sink.scale, awakeSpread=sink.spread;
       sink.scale=sink.spread=1;sink.form=0;sink.centerOffsetX=sink.centerOffsetY=0;
-      const int population=dead&&live?finalPopulation:int(clamp(food,0,100));
-      const int count=unison?5*population+int(19*population*ease(seconds/2.5f)):
-        birth&&cracks<creature_lab::hatchTouches?0:population;
+      const int biological=dead&&live?finalPopulation:int(clamp(food,0,100));
+      const int population=biological>rewardDots?biological:rewardDots+1;
+      const int count=birth&&cracks<creature_lab::hatchTouches?0:population;
       const float clock=live?now*.001f:seconds;
-      const float blendTime=storm?.48f:.62f;
-      const float blend=live?bounded((now-transitionAt)*.001f/blendTime):1;
+      const float entryAge=(now-transitionAt)*.001f;
+      // Scarto rispetto alla corrente di arrivo, calcolato una volta per individuo.
+      static Point displacement[160], initialDrift[160];
+      const bool entering=live&&entryCount&&entryAge<2.8f;
+      const bool firstFrame=!lastCount;
 
+      const auto gameInk=gamePalette[storm?stormColor:invitationColor];
+      if(storm||unison){
+        // Tre posizioni già rasterizzate: una sola valutazione di moto per individuo e fotogramma.
+        constexpr int maxParticles=2048;
+        static uint32_t history[3][maxParticles]{};
+        static unsigned slot=0,frames=0;
+        static uint32_t previousTime=0;
+        static int previousScene=-1;
+        const int scene=int(state);
+        if(previousScene!=scene||elapsed<=previousTime||elapsed-previousTime>180)frames=0;
+        previousScene=scene;previousTime=elapsed;
+        int n=int(clamp(24*biological,0,maxParticles));
+        if(n<population)n=population;
+        const float returning=storm?ease((seconds-13)/3):0;
+        const float cloudMix=ease((seconds-3)/1.2f);
+        const float oldLight=sink.light;
+        sink.light=1;
+        for(int i=0;i<n;++i){
+          const bool memory=i>0&&i<=rewardDots;
+          const auto stored=memory?memoryInk(i):white;
+          Point pos;
+          // Due terzi dei duplicati riprendono il capogioco. Gli altri evocano i premi e il bianco.
+          const auto echoInk=(rewardDots&&i%9!=8)?memoryInk(1+(i/3)%rewardDots):white;
+          auto ink=storm?(memory?stored:i%3==2?echoInk:gamePalette[stormColor]):spectrum[i%8];
+          float brightness=.72f+.28f*unit(i,17);
+          if(unison){
+            pos=jelly(i,seconds);
+            if(memory)ink=stored;
+          }else{
+            if(cloudMix<=0)pos=burst(i,seconds,false);
+            else if(cloudMix>=1)pos=cloud(i,seconds);
+            else pos=between(burst(i,seconds,false),cloud(i,seconds),cloudMix);
+            if(returning>0){
+              if(i<population){
+                Point home=orbit(i,clock*speed);
+                home={ox+home.x*awakeScale*awakeSpread,oy+home.y*awakeScale};
+                home=between(home,bed(i,sleepSeed),ease(resting-i));
+                if(i==0)home=invitation();
+                pos=between(pos,home,returning);
+                const auto dest=i==0?gamePalette[invitationColor]:stored;
+                ink={uint8_t(ink.r+(dest.r-ink.r)*returning),uint8_t(ink.g+(dest.g-ink.g)*returning),uint8_t(ink.b+(dest.b-ink.b)*returning)};
+              }else brightness*=1-returning;
+            }
+          }
+          const int x=roundPixel(centerX+pos.x),y=roundPixel(centerY+pos.y);
+          const bool visible=x>=0&&x<width&&y>=0&&y<height;
+          for(unsigned back=1;back<=frames&&back<=3;back++){
+            const auto idx=history[(slot+3-back)%3][i%maxParticles];
+            if(idx)out[idx-1]=creature_lab::rgb565(dim(ink,brightness*(.48f-.10f*back)));
+          }
+          const uint32_t idx=visible?1+y*width+x:0;
+          history[slot][i%maxParticles]=idx;
+          if(idx)out[idx-1]=creature_lab::rgb565(dim(ink,brightness));
+          if(i<160&&live)lastHeads[i]={int16_t(x),int16_t(y),0,0};
+        }
+        slot=(slot+1)%3;if(frames<3)++frames;
+        if(live)lastCount=n>160?160:n;
+        sink.light=oldLight;
+        return;
+      }
       if(birth){
         drawMembrane(out,cracks,clock,sinceTap);
         if(cracks==creature_lab::hatchTouches)drawCrumbs(out,sinceTap);
+
       }
-      for(int tail=dead?0:unison?3:19;tail>=0;--tail){
+      // In live, ricampiona le posizioni realmente disegnate. Il confronto statico resta analitico.
+      constexpr int samples=19, tracks=160;
+      static uint32_t pathHistory[samples][tracks]{};
+      static uint32_t stamp=0,sceneStart=0;
+      static int scene=-1,ring=0,filled=0;
+      const bool replay=live&&!birth&&!dead&&count<=tracks;
+      if(replay&&finishingCalm&&scene==int(State::Spaventato)&&state==State::Sveglio){
+        scene=int(state);sceneStart=transitionAt;
+      }
+      if(replay&&(scene!=int(state)||sceneStart!=transitionAt||now-stamp>300)){
+        filled=ring=0;stamp=now;sceneStart=transitionAt;scene=int(state);
+      }
+      const bool capture=replay&&(now-stamp>=55||!filled);
+      if(replay){
+        for(int k=filled;k>0;--k){
+          const auto *row=pathHistory[(ring+samples-k)%samples];
+          const float light=(.11f+.50f*(1-k/20.f))*sink.light;
+          for(int i=state==State::Sveglio?1:0;i<count;i++){
+            const uint32_t sample=row[i], idx=sample&0x1ffffu;
+            if(!idx)continue;
+            const creature_lab::Rgb recorded={uint8_t(((sample>>17)&31)*255/31),uint8_t(((sample>>22)&31)*255/31),uint8_t((sample>>27)*255/31)};
+            const auto ink=panic?creature_lab::Rgb{255,18,16}:recorded;
+            out[idx-1]=creature_lab::rgb565(dim(ink,light));
+          }
+        }
+        if(capture)for(int i=0;i<tracks;++i)pathHistory[ring][i]=0;
+      }
+      for(int tail=(dead||replay)?0:19;tail>=0;--tail){
         for(int i=0;i<count;++i){
-          const float lag=tail*(storm?.018f+.041f*ease((seconds-7.3f)/1.5f):unison||sickState?.018f:.059f);
+          const float lag=tail*(sickState?.018f:.059f);
           const float t=seconds-lag;
-          if((storm||unison||boredState||sickState)&&t<0)continue;
+          if((boredState||sickState)&&t<0)continue;
           float strength=1;
           Point pos;
-          auto color=(storm||i<rewardDots)?orange:white;
+          if(state==State::Sveglio&&i==0&&!(finishingCalm&&seconds<3))continue;
+          const auto homeInk=i>0&&i<=rewardDots?memoryInk(i):white;
+          auto color=homeInk;
           if(game){
-            const float colored=bounded(hits-(i%6));
-            color={255,uint8_t((255-131*colored)*(1-.95f*alarm)),uint8_t((255-228*colored)*(1-.95f*alarm))};
+            const float colored=bounded(hits-(i%winningBeats));
+            color={uint8_t(homeInk.r+(gameInk.r-homeInk.r)*colored),uint8_t((homeInk.g+(gameInk.g-homeInk.g)*colored)*(1-.95f*alarm)),uint8_t((homeInk.b+(gameInk.b-homeInk.b)*colored)*(1-.95f*alarm))};
           }
-          if(unison){
-            const int track=i%480;
-            if(i%5<2)pos=choreography(track,t,true,true,transitionAt);
-            else pos=burst(i,t,true);
-            if(i%5<2){
-              const float wing=2.f+(i/480)*2.5f;
-              pos.x+=wing*wave(t*2+i);pos.y+=wing*wave(t*2.7f+i*.73f);
-            }
-            constexpr creature_lab::Rgb vivid[]={{255,0,48},{255,89,0},{238,164,0},{0,183,45},
-              {0,186,225},{10,61,255},{146,8,255},{249,0,159}};
-            color=vivid[i%8];
-          }else if(sickState||dead){
+          if(sickState||dead){
             pos=sick(i,dead?illnessAtDeath:t,color);
             if(sickState&&i<core.healed()){
               const Point path=orbit(i,(clock-lag)*speed);
@@ -720,8 +921,13 @@ struct Creature {
               color={uint8_t(color.r+(40-color.r)*fade),uint8_t(color.g+(40-color.g)*fade),uint8_t(color.b+(40-color.b)*fade)};
             }
           }else if(sleeping){
-            pos=bed(i,sleepSeed);
-            color=white; sink.light=1;
+            pos=sleepingPlace(i);
+            if(i==0&&seconds<1.6f){
+              const float phase=(clock-seconds);
+              Point start={85*wave(.61f*phase)+12*wave(1.13f*phase),56*wave(.83f*phase+.8f)};
+              pos=between(between(start,pos,ease((32-energy)/3.f)),pos,ease((seconds-.6f)/1.f));
+            }
+            color=i==0?gamePalette[invitationColor]:white; sink.light=1;
           }else if(state==State::Spaventato){
             pos=restless(i,t);
             color=white;
@@ -730,36 +936,26 @@ struct Creature {
             if(age<0)continue;
             const Point path=orbit(i,(clock-lag)*speed);
             pos=hatching(i,age,{ox+path.x*awakeScale*awakeSpread,oy+path.y*awakeScale});
-          }else if(storm)pos=choreography(i,t,false,visual==Visual::StormIntrusivo,transitionAt);
-          else if(boredState){
+          }else if(boredState){
             if(i%4)pos=bored(i,t,strength);
             else {pos=orbit(i,0);pos.x+=11*wave(.47f*t+i);pos.y+=7*wave(.63f*t+i);}
           }else pos=orbit(i,(clock-lag)*speed);
-          if(live&&(state==State::Spaventato||(finishingCalm&&seconds<4))){
+          if(state==State::Spaventato||(live&&finishingCalm&&seconds<4)){
             const int group=i%creature_lab::Core::calmGroups;
-            if(group<core.soothed()){
-              const uint32_t stroke=core.strokeAt(group);
-              const float delay=.30f*unit(i,23);
-              const float since=(now-stroke)*.001f-lag-delay;
-              const float fearTime=(stroke-fearAt)*.001f+delay;
-              if(since<0)pos=restless(i,fearTime+since);
-              else{
-                // Conserva la velocità al gesto e riassorbe gradualmente lo scarto dalla corrente.
-                const float anchor=stroke*.001f+delay;
-                const Point goal=orbit(i,(clock-lag)*speed);
-                if(since>2.7f)pos=goal;
-                else{
-                  const Point start=restless(i,fearTime), prior=restless(i,fearTime-.02f);
-                  const Point target=orbit(i,anchor*speed), prevTarget=orbit(i,(anchor-.02f)*speed);
-                  const float k=3.4f+unit(i,24), z=k*since;
-                  const float damp=(1-ease(since/2.7f))/(1+z+.5f*z*z+z*z*z/6);
-                  const float dx=start.x-target.x,dy=start.y-target.y;
-                  pos={goal.x+damp*(dx+since*(k*dx+50*(start.x-prior.x-target.x+prevTarget.x))),
-                       goal.y+damp*(dy+since*(k*dy+50*(start.y-prior.y-target.y+prevTarget.y)))};
-                }
-              }
-            }
+            const float delay=.64f*unit(i,23);
+            const float settling=live&&group<core.soothed()
+              ?ease(((now-core.strokeAt(group))*.001f-lag-delay)/(1.25f+.9f*unit(i,7))):0;
+            const float agitation=1-settling;
+            const float ft=live?(now-fearAt)*.001f-lag:t;
+            const float irrit=state==State::Spaventato&&fearTaps?1-ease((now-irritatedAt)/540.f):0;
+            // Una stessa corrente resta sotto il moto nervoso e riemerge individuo per individuo.
+            pos=orbit(i,(clock-lag)*speed);
+            pos.x+=agitation*(23*wave(ft*3.1f+i)+(.8f+irrit)*7*wave(ft*29+i*.8f));
+            pos.y+=agitation*(18*wave(ft*3.7f+i*.36f)+(.8f+irrit)*7*wave(ft*32+i));
+            if(irrit>0)color={255,uint8_t(255*(1-irrit)),uint8_t(255*(1-irrit))};
           }
+          if(i>0&&i<=rewardDots&&!(state==State::Spaventato&&fearTaps&&now-irritatedAt<540)){color=homeInk;strength=dead?.42f:1.f;}
+          if(game&&panic)color={255,18,16};
           if(strength<=0)continue;
           if(game&&heart){
             const float unrest=hits*hits*.62f;
@@ -768,36 +964,51 @@ struct Creature {
           }
           float px=centerX+offsetX+joltX+pos.x*size*stretch*radius;
           float py=centerY+offsetY+joltY+pos.y*size*radius;
-          const float home=storm?ease((t-7.1f-unit(i,2)*.34f)/1.35f):1;
-          if(storm&&home>0){
-            const Point path=orbit(i,(clock-lag)*speed);
-            px+=(centerX+ox+path.x*awakeScale*awakeSpread-px)*home;
-            py+=(centerY+oy+path.y*awakeScale-py)*home;
-            if(i>=rewardDots)color={255,uint8_t(124+131*home),uint8_t(27+228*home)};
-          }
-          if(state==State::Sveglio||storm||game||boredState){
+          if(state==State::Sveglio||state==State::Spaventato||game||boredState){
             if(state==State::Sveglio&&live&&fleeing){
               const float age=(now-fleeAt)*.001f-lag;
               const float push=ease(age/.11f)*(1-ease((age-.12f)/.92f));
               const float dx=px-contactX,dy=py-contactY;
               const float distance=(dx<0?-dx:dx)+(dy<0?-dy:dy)+5;
               px+=52*push*dx/distance;py+=52*push*dy/distance;
+              strength*=1-.56f*push;
               px=clamp(px,2,width-3);py=clamp(py,2,height-3);
             }
-            const float rest=ease(resting-i)*home;
+            const float rest=ease(resting-i);
             const auto perch=bed(i,sleepSeed);
             px+=(centerX+perch.x-px)*rest;py+=(centerY+perch.y-py)*rest;
           }
-          if(blend<1&&entryCount){
+          float approach=0;
+          if(state==State::Sveglio&&live&&curiosity>.002f){
+            approach=ease((curiosity-.12f-.53f*unit(i,5))/.35f)*(1-ease(resting-i));
+            const float phase=i*2.39996f+clock*(.45f+.35f*unit(i,8));
+            const float bite=10+12*unit(i,6)+2.4f*wave(clock*8+i);
+            px+=(fingerX+bite*wave(phase)-px)*approach;
+            py+=(fingerY+bite*wave(phase+Tau/4)-py)*approach;
+          }
+          // Il primo individuo emerge dal pasto o dal balletto già sulla traiettoria dell'invito.
+          if(i==0&&birth){
+            const float appear=ease((sinceTap-lag-6.7f)/1.1f);
+            if(appear>0){
+              const auto beacon=invitation();
+              px+=(centerX+beacon.x-px)*appear;
+              py+=(centerY+beacon.y-py)*appear;
+              const auto nextInk=white;
+              if(!tail)drawEmber(sink,px,py,1+2.2f*appear,clock,appear,0,nextInk);
+            }
+          }
+          if(entering&&!tail&&i<160){
             const auto origin=entryHeads[i%entryCount];
-            const bool fragment=storm&&i%3==0;
-            const float coast=clamp((now-transitionAt)*.001f-lag,-.10f,.24f);
-            const float startX=fragment?centerX:origin.x+3*origin.vx*coast;
-            const float startY=fragment?centerY:origin.y+3*origin.vy*coast;
-            const float u=ease((blend-.13f*unit(i,8))/(.7f+.17f*unit(i,9)));
-            const float bank=(unit(i,5)-.5f)*1.3f*u*(1-u);
-            const float dx=px-startX,dy=py-startY;
-            px=startX+dx*u-dy*bank;py=startY+dy*u+dx*bank;
+            if(firstFrame){
+              displacement[i]={origin.x-px,origin.y-py};
+              initialDrift[i]={3.f*origin.vx,3.f*origin.vy};
+            }
+            const float k=3.6f+2.7f*unit(i,8), z=k*entryAge;
+            const float decay=(1-ease(entryAge/2.8f))/(1+z+.5f*z*z+z*z*z/6);
+            const float bank=wave(entryAge*(2+unit(i,12)))*(.4f*unit(i,4)-.2f);
+            const auto d=displacement[i], v=initialDrift[i];
+            px+=decay*((1+z)*d.x+entryAge*v.x-bank*d.y);
+            py+=decay*((1+z)*d.y+entryAge*v.y+bank*d.x);
           }
           const int x=roundPixel(px),y=roundPixel(py);
           if(live&&!tail&&i<160){
@@ -809,53 +1020,67 @@ struct Creature {
             head.x=int16_t(x);head.y=int16_t(y);
           }
           if(x<0||x>=width||y<0||y>=height)continue;
+          if(capture){
+            const auto trailInk=dim(color,strength);
+            pathHistory[ring][i]=uint32_t(1+y*width+x)|(uint32_t(trailInk.r>>3)<<17)
+              |(uint32_t(trailInk.g>>3)<<22)|(uint32_t(trailInk.b>>3)<<27);
+          }
           const float intensity=strength*sink.light;
-          if(unison&&!tail){
-            out[y*width+x]=creature_lab::rgb565(color);
-            if(x+1<width)out[y*width+x+1]=creature_lab::rgb565(color);
-          }else if(!tail&&i%3==0)sink.disc(x,y,1,dim(color,strength));
+          const bool near=(approach>.72f||game&&hits>2.5f)&&i%4==0;
+          if(!tail&&(near||i%3==0)&&strength>.65f)sink.disc(x,y,near?2:1,dim(color,strength));
           else {
             const auto ink=creature_lab::rgb565(dim(color,intensity*(tail?.095f+.59f*(1-tail/20.f):1)));
-            auto &pixel=out[y*width+x]; if(unison)pixel=creature_lab::rgb565({uint8_t(255-(255-color.r)*intensity*(tail?.30f:1)),uint8_t(255-(255-color.g)*intensity*(tail?.30f:1)),uint8_t(255-(255-color.b)*intensity*(tail?.30f:1))});
-            else if(ink>pixel)pixel=ink;
+            auto &pixel=out[y*width+x];if(ink>pixel)pixel=ink;
           }
         }
       }
+      if(capture){ring=(ring+1)%samples;if(filled<samples)++filled;stamp=now;}
       if(sleeping){
+        const Point sleeper=live&&lastCount?Point{float(lastHeads[0].x-centerX),float(lastHeads[0].y-centerY)}:sleepingPlace(0);
+        const float breath=.5f+.5f*wave(Tau*seconds*.2f);
+        drawEmber(sink,centerX+sleeper.x,centerY+sleeper.y-4,2.4f+2.3f*breath,clock,.7f,0,gameInk);
         for(int i=0;i<24;i++){
-          const auto perch=bed(i*5,sleepSeed);
+          const auto perch=sleepingPlace(i*5);
           const float phase=fract(seconds*(.32f+.13f*unit(i,3))+unit(i,4));
           const float x=centerX+perch.x+2*wave(phase*8+i), y=centerY+perch.y-2-29*phase;
           sink.disc(int(x),int(y),1,dim(white,.18f+.36f*(1-phase)));
         }
       }
+      if(state==State::Sveglio){
+        Point p=invitation();
+        if(live&&finishingCalm&&seconds<3){
+          const Point path=orbit(0,clock*speed);
+          p=between({ox+path.x*awakeScale*awakeSpread,oy+path.y*awakeScale},p,ease(seconds/3));
+        }
+        if(live&&curiosity>.01f){
+          for(int y=-18;y<=18;++y)for(int x=-18;x<=18;++x){
+            const float glow=1-(x*x+y*y)/324.f;
+            if(glow>0)silkPixel(out,fingerX+x,fingerY+y,.20f*curiosity*glow*glow,white);
+          }
+        }
+        sink.light=1;
+        const float reveal=live&&finishingCalm?ease((seconds-.4f)/2.6f):live&&newlyBorn?.3f+.7f*ease(seconds/.7f):1;
+        drawEmber(sink,centerX+p.x,centerY+p.y,1+reveal*(4.9f+1.2f*wave(clock*3)),clock,reveal,0,gameInk);
+        if(live){lastHeads[0].x=centerX+p.x;lastHeads[0].y=centerY+p.y;}
+      }
       if(live)lastCount=count>160?160:count;
-      if(storm&&seconds<.27f)drawEmber(sink,centerX,centerY,6.8f+seconds*10,seconds*12,1-seconds/.27f);
       if(game){
         const Point start=heart?(live?caught:target(3)):target(seconds);
         for(int j=18;j>0;--j){
           const float back=j*.045f, pastAge=age-back;
           const float u=clamp(pastAge/.65f,0,1);
           const float remain=1-u*u*(3-2*u);
-          Point p=heart&&pastAge>=0?start:target(seconds-back);
+          Point p=heart?start:target(seconds-back);
           const int x=centerX+roundPixel(p.x*remain), y=centerY+roundPixel(p.y*remain);
-          out[y*width+x]=creature_lab::rgb565(dim(orange,sink.light*(.52f-.023f*j)));
+          out[y*width+x]=creature_lab::rgb565(dim(gameInk,sink.light*(.52f-.023f*j)));
         }
-        const float coreRadius=3.0f+eased*(.68f*hits+.75f*thump);
+        const float coreRadius=5.8f+eased*(1.13f*hits+2.f*thump+1.3f*response);
         drawEmber(sink,centerX+joltX+start.x*(1-eased),centerY+joltY+start.y*(1-eased),
-                  coreRadius*(1-.22f*alarm),seconds*4,1,alarm);
+                  coreRadius*(1-.22f*alarm),seconds*4,1,alarm,panic?creature_lab::Rgb{255,18,16}:gameInk);
       }
       if(state!=State::Sveglio)return;
     }
-    if(live&&state==State::Sveglio&&rhythm.phase==RhythmPhase::replay&&flash>.02f)
-      ring(sink,30,23+76*(1-flash),0,2,dim(Yellow,flash));
-    if(state==State::Sveglio&&(encounterTrace||inherited)){
-      dot(sink,0,-61,7,Yellow);
-      for(int i=0;i<22;i++){
-        const float a=i*.55f,r=i*.27f;
-        dot(sink,r*wave(a+Tau/4),-61+r*wave(a),1,{8,12,16});
-      }
-    }
+
   }
 
 };

@@ -166,3 +166,47 @@ Prima della schiusa il tocco deforma la membrana tra i due punti di attacco. Il 
 
 ### Quattro bisogni e popolazione
 Dopo la schiusa ogni 10 s il nutrimento cala di 1 anche durante il sonno e la malattia. Un individuo corrisponde a un punto, fino a 100. In Unisono le copie coreografiche sono temporanee. Un battito corretto dà 2 punti di nutrimento e lo Storm altri 5 entro il limite. Sotto 20 si entra in Malato, al termine dell’eventuale Unisono. Dopo la cura la finestra per nutrirsi è di 30 s. La carezza dà 5 di umore e 1 di socialità, la voce simulata dà 3 di socialità, un incontro 8. In Sveglio e Annoiato l’umore scende di 1 ogni 20 s e la socialità di 1 ogni 30 s. Lo Storm riuscito dà 6 di umore. Questi incrementi sociali e affettivi sono valori di prova. Energia e stress continuano a seguire i tempi dei rispettivi stati. Il pannello mostra la variazione effettiva di ogni bisogno e l’origine, compresi i cambi manuali.
+
+## 4 dicembre · Suono dello sciame
+La preview e lo sketch generano lo stesso flusso mono a 16 kHz. Un drone tenue con respiro e rumore filtrato accompagna gli stati. Carezze e tocchi hanno inviluppi distinti. I sei tocchi dell’uovo aumentano di altezza fino alla frattura. Nel gioco i richiami seguono il clock del cuore; gli accenti confermano i centri e gli errori riconosciuti. Lo Storm apre il registro, il sonno scende, la morte sfuma nel silenzio. Il controllo Suono attiva l’ascolto nella pagina. Verificati i campioni WebAssembly per drone, schiusa, carezza, ritmo, vittoria e silenziamento. Restano da ascoltare il piccolo altoparlante e l’eventuale rientro del drone nel microfono sul CoreS3.
+
+## 4 dicembre · Schiusa, rinascita e gioco a colori
+
+La schiusa richiede tre tocchi sul corpo oppure una scossa. In Morto una scossa fa comparire un nuovo uovo. In Sveglio il pallino più grande apre il gioco con un tocco. Cinque battiti consecutivi, con tap o scossa leggera anche alternati, portano allo Storm. Il colore del turno si conserva in cinque individui della stessa misura degli altri. Il bersaglio successivo segue arancione, giallo, verde, azzurro, rosa e viola, poi riparte dall’arancione. Il cursore della preview controlla il volume 0–100; Storm e Unisono aggiungono grani e glissandi al suono condiviso.
+
+## Correnti, memoria e controlli sul CoreS3
+Tre carezze richiamano tre gruppi. Il tap breve usa un solo impulso di fuga. I battiti del gioco modulano il raggio di tutti i punti e del cuore; 10 s senza partecipazione terminano la partita. Consumo di energia ogni 22 s, ricarica durante il sonno ogni 15 s. Le vittorie restano in memoria anche dopo la rinascita, salvate localmente nella preview live e in Preferences sul dispositivo. I colori sono temporaneamente unificati durante la parte arancione dello Storm. La popolazione minima garantisce spazio ai premi.
+Storm di 16 s e Unisono di 8 s usano un percorso di rendering dedicato, su nero. Si calcola una posizione per individuo e si recuperano le tre precedenti da una memoria circolare. Il confronto visivo e il tempo di rendering desktop non misurano il display fisico. Il comando seriale i a 115200 baud mostra microsecondi di rendering, trasferimento e massimo osservato, più stato dello speaker, volume e vittorie.
+Lo slider touch si trova in alto a destra, si regola da 0 a 100 ed è isolato dai gesti di gioco. RX e TX condividono I2S1 secondo M5Unified: si alternano in base a volume, silenziamento e sonno con copertura. La patch audio contiene tre inviluppi RMS sintetizzati dai riferimenti, senza distribuire le registrazioni. Pad grave, parziali metallici e accenti filtrati privilegiano la leggibilità sul piccolo speaker. Verificare su scheda livello, assenza di interruzioni e feedback nel microfono.
+
+## 4 dicembre · Audio, gesti e bilancio dello Storm
+
+Il motore mono a 16 kHz usa una tabella interpolata a sette armoniche, intervalli a lenta deriva, risonanze metalliche e grani durante Storm e Unisono. Il limiter precede il controllo del volume. Sul CoreS3 la barra touch e i pulsanti −/+ regolano l’uscita. I gesti sui controlli audio vengono consumati prima del gioco.
+
+In Sveglio due tap entro 300 ms spaventano. In Gioco tre tap deliberati fuori tempo attivano un tremore rosso di 250 ms e poi Spaventato. Un centro interrompe la sequenza di errori. Le omissioni e le scosse leggere fuori tempo possono interrompere una serie di centri, ma non aumentano il conto dei tre tap. Lo Storm paga 20 energia e assegna 20 umore e 20 nutrimento solo all’ingresso, oltre ai premi dei singoli centri. Il capogioco domina il colore e le particelle conservano traccia dei turni precedenti.
+
+Energia −1 ogni 60 s di attività e +1 ogni 10 s di sonno. Coprire per 0,9 s avvia il sonno. Il sonno continua dopo la rimozione della mano, sospende il nutrimento e termina a ricarica completa o al tocco. Energia ≤10 provoca malattia; restano i cali specifici di paura e malattia.
+
+Il display usa 320 × 240 RGB565. In live le scie riusano posizioni e colori campionati. Il trasferimento LCD salta le bande da otto righe nere in due frame consecutivi. Il comando seriale `i` misura separatamente disegno e invio. Sul Mac il tempo mediano del solo disegno WASM è passato da 0,158 a circa 0,048 ms in Sveglio e da 0,184 a circa 0,028 ms in Gioco. La latenza touch, il livello acustico e la cadenza effettiva sotto carico richiedono il collaudo del dispositivo.
+
+## 6 dicembre · Una vita, un percorso di colore
+
+Ogni nuova nascita ricomincia dal bianco. I cinque individui di ogni vittoria rimangono per la vita corrente. Il primo invito arancione è distinto dagli individui premiati. Anche il riavvio del prototipo apre una vita nuova. I filamenti della membrana mantengono i loro riflessi e trasportano punti bianchi. Le radici oscillano leggermente fra gli ancoraggi.
+
+In Sveglio la zona di presa del capogioco arriva a 26 px e comprende l’ultima posizione disegnata. Un dito fermo lontano dal capogioco provoca fuga e poi richiamo progressivo in circa 2 s. Vicinanza, luminosità, dimensione e piccoli movimenti di becchettamento rendono leggibile il contatto. Una carezza circolare conta al rilascio dopo almeno 270 ms, percorso cumulativo di 48 px ed escursione minima di 10 px. In Spaventato il tap viene distinto dalla carezza al rilascio; al terzo tap si ammala. Le tre carezze spengono l’agitazione di gruppi diversi sulla stessa corrente di Sveglio.
+
+Ogni scossa in Gioco viene interpretata come risposta ritmica. Il battito guida è ridotto, la crescita al centro corretto è evidente e l’accento sale di registro, anche al quinto centro. In Unisono le particelle seguono correnti curve. L’impronta finale è sospesa. È stato tolto solo il triplo anello giallo del Fuori programma, mantenendo la ripetizione del motivo.
+
+Nel sonno il capogioco respira a 0,2 Hz. Il letto di pallini si sposta con inerzia in base all’inclinazione. La soglia di prova per lo spavento è 220 ms oltre una deviazione normalizzata di 0,82 sui due assi oppure un cambiamento di orientamento di circa 66° rispetto al neutro. Soglie da tarare in mano.
+
+Prove sul motore condiviso e sui fotogrammi WASM: due vittorie e azzeramento alla rinascita, cinque scosse con accento positivo, errori iniziali, zona di presa, dito fermo, tre carezze circolari, tre tap in paura, rotolamento e risveglio, Storm e Unisono per l’intera durata. Il collaudo percettivo dei nuovi gesti sul CoreS3 resta da fare.
+
+## Control Center · CoreS3 e anteprima
+
+Il nuovo pannello indipendente dalla FSM viene composto nello stesso framebuffer RGB565 a 320 × 240 da entrambe le versioni. Il trascinamento e l’assestamento sono temporizzati. Si apre dopo 75 px oppure 25 px oltre 0,48 px/ms. Un movimento prevalentemente orizzontale viene scartato. Il tema chiaro distingue luminosità del tratto e pigmento, mantenendo rosso e colori di gioco. Le barre leggono direttamente food, mood, energy e social. Il disegno coperto viene omesso, i fotogrammi identici a pannello aperto vengono saltati e il driver trasferisce gruppi di otto righe solo quando cambiano. In movimento il pannello richiede un aggiornamento ogni 16 ms. La frequenza sostenuta va misurata sul display fisico.
+
+Test software su cattura del gesto, ritorno da uno swipe corto, chiusura veloce, slider, toggle, palette, zero critico e corrispondenza dei valori numerici. Sul dispositivo verificare touch al bordo, luminosità minima in luce ambiente, silenzio a zero, riavvio a impostazioni modificate e riconnessione su una configurazione con radio attiva.
+
+## Stato del dispositivo nella tendina
+
+Al posto dei titoli la fascia superiore mostra il segnale della rete Wi-Fi associata e la batteria del CoreS3, campionati all’apertura e ogni secondo durante la consultazione. Nessuna scansione o connessione viene avviata. Presenza della batteria, percentuale e direzione della corrente arrivano dal PMIC AXP2101. Soglia visiva di batteria scarica ≤20%. Il controllo Giorno ha un sole e conserva la preferenza di tema già salvata. Nel browser le letture sono indisponibili fino alla scelta di un esempio esplicitamente simulato. Il confronto con la batteria fisica e il collegamento del cavo restano da provare sulla scheda.

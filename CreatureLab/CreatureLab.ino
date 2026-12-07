@@ -1,6 +1,11 @@
 #include <M5Unified.h>
 #include <atomic>
-#include "creature.h"
+#include <Preferences.h>
+#include "control_center.h"
+#include <WiFi.h>
+#include <esp_wifi.h>
+#include <esp_rom_crc.h>
+static lab::ControlCenter panel;
 
 static lab::Creature creature;
 static uint16_t pixels[lab::pixelCount];
@@ -12,12 +17,13 @@ static uint32_t handChanged=0;
 
 struct TiltCalibration {
   static constexpr int sampleCount=64;
+  float neutralZ=0,sumZ=0,turn=0;
   float anchor[3]={}, sumX=0, sumY=0, neutralX=0, neutralY=0, filteredX=0, filteredY=0;
   int samples=0;
 
   void begin(){
     samples=0;
-    sumX=sumY=0;
+    sumX=sumY=sumZ=turn=0;
     filteredX=filteredY=0;
   }
 
@@ -33,16 +39,17 @@ struct TiltCalibration {
         begin();
         anchor[0]=x;anchor[1]=y;anchor[2]=z;
       }
-      sumX+=x;
+      sumZ+=z;sumX+=x;
       sumY+=y;
       if(++samples==sampleCount){
-        neutralX=sumX/sampleCount;
+        neutralZ=sumZ/sampleCount;neutralX=sumX/sampleCount;
         neutralY=sumY/sampleCount;
         Serial.printf("Neutro IMU X/Y: %.3f / %.3f g\n",neutralX,neutralY);
       }
       return;
     }
 
+    if(magnitude>.8f&&magnitude<1.2f)turn+=(1-(x*neutralX+y*neutralY+z*neutralZ)/magnitude-turn)*dt/(.18f+dt);
     filteredX=filterAxis(filteredX,x-neutralX,dt);
     filteredY=filterAxis(filteredY,y-neutralY,dt);
   }
@@ -124,8 +131,97 @@ static uint32_t motionStarted=0;
 static bool motionPulse=false, motionStrong=false;
 static bool haveGravity=false;
 static float gravityX=0,gravityY=0,gravityZ=0;
-static uint32_t playedSequence=0, speakerAt=0;
+static uint32_t speakerAt=0;
 static bool speakerPlayed=false;
+static Preferences settings;
+static bool preferencesReady=false, speakerReady=false;
+static int savedWins=0;
+static uint32_t renderUs=0, transferUs=0, worstFrameUs=0, lastSoundRetry=0;
+static void routeAudio(uint32_t now){
+  // CoreS3: ES7210 e AW88298 condividono I2S1. Mai aprire RX e TX insieme.
+  const bool listen=creature.rhythm.muted||panel.settings.volume==0||
+      (handPresent&&now-handChanged>=900&&creature.core.state()==creature_lab::State::Dorme);
+  if(listen&&speakerReady){M5.Speaker.stop();M5.Speaker.end();speakerReady=speakerPlayed=false;}
+  if(!listen&&micAvailable){
+    M5.Mic.end();micAvailable=micPending=false;micReady.store(false);creature.blow.raw=0;
+  }
+  if(now-lastSoundRetry<120)return;
+  if(listen&&!micAvailable){
+    lastSoundRetry=now;micAvailable=M5.Mic.begin();
+    if(micAvailable)M5.Mic.setBufferReleaseCallback(nullptr,micReleased);
+  }
+  if(!listen&&!speakerReady){
+    lastSoundRetry=now;speakerReady=M5.Speaker.begin();
+    if(speakerReady){M5.Speaker.setVolume(panel.settings.volume*255/100);M5.Speaker.setChannelVolume(0,255);}
+  }
+}
+// Il prototipo non inizializza radio. Se un servizio Wi-Fi esiste, conserva la
+// configurazione del driver (incluso AP) durante lo stop e ripristina la STA associata.
+static bool stoppedWifi=false, resumeStation=false;
+static bool applyAirplane(bool enabled){
+  if(enabled){
+    if(WiFi.getMode()==WIFI_MODE_NULL)return true;
+    wifi_ap_record_t accessPoint{};
+    resumeStation=esp_wifi_sta_get_ap_info(&accessPoint)==ESP_OK;
+    stoppedWifi=esp_wifi_stop()==ESP_OK;
+    return stoppedWifi;
+  }
+  if(!stoppedWifi)return true;
+  if(esp_wifi_start()!=ESP_OK)return false;
+  if(resumeStation&&esp_wifi_connect()!=ESP_OK){
+    esp_wifi_stop();return false;
+  }
+  stoppedWifi=resumeStation=false;return true;
+}
+// Il CoreS3 usa il PMIC AXP2101. Leggere con esito I2C evita falsi 0% su errore.
+static void sampleDeviceStatus(uint32_t now){
+  static uint32_t previous=0;
+  static bool visible=false;
+  if(!panel.open&&!panel.shown&&panel.touch!=lab::ControlCenter::opening){visible=false;return;}
+  if(visible&&now-previous<1000)return;
+  visible=true;previous=now;
+  lab::DeviceStatus reading;
+  uint8_t presence=0,level=0,direction=0;
+  auto &pmic=M5.Power.Axp2101;
+  if(pmic.readRegister(0x00,&presence,1)){
+    reading.absent=(presence&0x08)==0;
+    if(!reading.absent){
+      if(pmic.readRegister(0xA4,&level,1)&&level<=100)reading.percent=level;
+      reading.charging=pmic.readRegister(0x01,&direction,1)&&(direction&0x60)==0x20;
+    }
+  }
+  wifi_ap_record_t ap{};
+  reading.bars=!panel.settings.airplane&&esp_wifi_sta_get_ap_info(&ap)==ESP_OK
+    ?lab::DeviceStatus::signalBars(ap.rssi):0;
+  panel.status=reading;
+}
+// In quiete il pannello copre il framebuffer. Ricomponilo solo al cambio di pixel.
+static bool unchangedPanel(){
+
+  static bool valid=false;
+  if(panel.shown!=1||view!=lab::View::live){valid=false;return false;}
+  const int current[]={int(panel.settings.packed()),int(panel.touch),panel.status.percent,panel.status.bars,
+    int(panel.status.charging),int(panel.status.absent),
+    int(panel.flightMix*255),int(panel.dayMix*255),
+    int(creature.food+.5f),int(creature.mood+.5f),int(creature.energy+.5f),int(creature.social+.5f),
+    int(1.26f*panel.barLength[0]+.5f),int(1.26f*panel.barLength[1]+.5f),
+    int(1.26f*panel.barLength[2]+.5f),int(1.26f*panel.barLength[3]+.5f)};
+  static int last[sizeof(current)/sizeof(current[0])]{};
+  const bool same=valid&&memcmp(last,current,sizeof(current))==0;
+  memcpy(last,current,sizeof(current));valid=true;return same;
+}
+static unsigned savedSettings;
+static void applyControls(const lab::DeviceSettings &before){
+  auto &s=panel.settings;
+  if(before.airplane!=s.airplane&&!applyAirplane(s.airplane)){
+    s.airplane=before.airplane;Serial.println("Cambio radio fallito");
+  }
+  if(before.volume!=s.volume&&speakerReady)M5.Speaker.setVolume(s.volume*255/100);
+  if(before.brightness!=s.brightness)M5.Display.setBrightness(s.backlight());
+  if(!panel.captures()&&preferencesReady&&s.packed()!=savedSettings){
+    if(settings.putUInt("control",s.packed()))savedSettings=s.packed();
+  }
+}
 
 static void detectShake(uint32_t now,float acceleration,float strong){
   if(!motionPulse&&(strong>=strongShakeStart||
@@ -145,15 +241,18 @@ static void detectShake(uint32_t now,float acceleration,float strong){
 }
 
 static void syncAudio(uint32_t now){
-  if(creature.rhythm.muted){
-    if(speakerPlayed){M5.Speaker.stop();speakerPlayed=false;}
-    playedSequence=creature.rhythm.soundSequence;
+  static int16_t buffers[3][lab::SwarmAudio::block];
+  static int next=0;
+  if(creature.rhythm.muted||view!=lab::View::live){
+    if(speakerPlayed){M5.Speaker.stop(0);speakerPlayed=false;}
     return;
   }
-  if(playedSequence==creature.rhythm.soundSequence)return;
-  playedSequence=creature.rhythm.soundSequence;
-  M5.Speaker.tone(creature.rhythm.hz,65,0);
-  speakerAt=now;speakerPlayed=true;
+  if(!speakerReady||M5.Speaker.isPlaying(0)>=2)return;
+  if(creature.audio.remaining>0)speakerAt=now;
+  creature.audio.render(buffers[next],creature.core.state(),false);
+  if(M5.Speaker.playRaw(buffers[next],lab::SwarmAudio::block,lab::SwarmAudio::rate,false,1,0)){
+    next=(next+1)%3;speakerPlayed=true;
+  }
 }
 
 static void reportDisplay(){
@@ -177,7 +276,7 @@ static void readDebug(){
       imuEnabled=!imuEnabled;
       motionPulse=false;
       haveGravity=false;
-      creature.tilt=creature.tiltY=0;
+      creature.tilt=creature.tiltY=creature.overturn=0;
       tilt.filteredX=tilt.filteredY=0;
       Serial.printf("IMU %s\n",imuEnabled?"attiva":"disattivata");
       return;
@@ -185,7 +284,7 @@ static void readDebug(){
       tilt.begin();
       motionPulse=false;
       haveGravity=false;
-      creature.tilt=creature.tiltY=0;
+      creature.tilt=creature.tiltY=creature.overturn=0;
       imuEnabled=true;
       Serial.println("Appoggia il CoreS3 nella posizione neutra e tienilo fermo.");
       return;
@@ -212,6 +311,8 @@ static void readDebug(){
     case 'n': if(view==lab::View::live)creature.food=0;return;
     case 'i':
       reportDisplay();
+      Serial.printf("render_us=%lu display_us=%lu max_us=%lu speaker=%d vol=%d wins=%d\n",
+        (unsigned long)renderUs,(unsigned long)transferUs,(unsigned long)worstFrameUs,speakerReady,panel.settings.volume,savedWins);
       Serial.printf("Soffio: mic=%d prossimita=%d raw=%.3f filtrato=%.3f IR=%u esito=%d tocchi=%d scala=%.2f\n",
                     micAvailable,proximityAvailable,creature.blow.raw,creature.blow.filtered,
                     unsigned(proximityReading),int(creature.blow.status),creature.core.cracks(),creature.shownScale);
@@ -234,9 +335,15 @@ void setup(){
   M5.begin(cfg);
   Serial.begin(115200);
   proximityAvailable=beginProximity();
-  micAvailable=M5.Mic.isEnabled()&&M5.Mic.begin();
-  if(micAvailable)M5.Mic.setBufferReleaseCallback(nullptr,micReleased);
-  M5.Speaker.setVolume(65);
+  preferencesReady=settings.begin("harduino",false);
+  if(preferencesReady){
+    panel.settings.volume=settings.getUChar("volume",75);
+    panel.settings.load(settings.getUInt("control",panel.settings.packed()));
+  }
+  if(panel.settings.airplane&&!applyAirplane(true))panel.settings.airplane=false;
+  savedSettings=panel.settings.packed();
+  M5.Display.setBrightness(panel.settings.backlight());
+  if(M5.Mic.isRunning())M5.Mic.end();
 
   M5.Display.setRotation(0);
   M5.Display.setColorDepth(16);
@@ -251,10 +358,33 @@ void setup(){
   creature.reset(lastFrame);
 }
 
+// Include le bande occupate nel fotogramma precedente per cancellare le vecchie scie.
+static void transferFrame(){
+  constexpr int bandHeight=8, bandPixels=lab::width*bandHeight;
+  static_assert(lab::height%bandHeight==0 && lab::height/bandHeight<=32,"bande RGB565");
+  static uint32_t checksum[lab::height/bandHeight]{};
+  static bool first=true;
+  uint32_t dirty=0;
+  for(int band=0;band<lab::height/bandHeight;++band){
+    const auto *bytes=reinterpret_cast<const uint8_t*>(pixels+band*bandPixels);
+    const auto hash=esp_rom_crc32_le(0,bytes,bandPixels*sizeof(uint16_t));
+    if(first||hash!=checksum[band])dirty|=1u<<band;
+    checksum[band]=hash;
+  }
+  first=false;
+  for(int band=0;band<lab::height/bandHeight;){
+    if(!(dirty&(1u<<band))){++band;continue;}
+    const int first=band++;
+    while(band<lab::height/bandHeight && (dirty&(1u<<band)))++band;
+    M5.Display.pushImage(0,first*bandHeight,lab::width,(band-first)*bandHeight,pixels+first*bandPixels);
+  }
+}
+
 void loop(){
   M5.update();
   readDebug();
   const uint32_t now=millis();
+  routeAudio(now);
   sampleBlow(now,speakerPlayed&&now-speakerAt<110);
   if(view==lab::View::live){
     if(handPresent!=creature.blow.near){handPresent=creature.blow.near;handChanged=now;}
@@ -266,7 +396,7 @@ void loop(){
       if(M5.Imu.getAccel(&x,&y,&z)){
         tilt.update(x,y,z,dt);
         creature.tilt=tilt.filteredX;
-        creature.tiltY=tilt.filteredY;
+        creature.tiltY=tilt.filteredY;creature.overturn=tilt.turn;
         const float deviation=fabsf(sqrtf(x*x+y*y+z*z)-1.f);
         if(tilt.samples==tilt.sampleCount){
           if(!haveGravity){gravityX=x;gravityY=y;gravityZ=z;haveGravity=true;}
@@ -280,26 +410,45 @@ void loop(){
 
     auto t=M5.Touch.getDetail();
     const bool dead=creature.core.state()==creature_lab::State::Morto;
-    creature.input.premuto=t.isPressed();
+    const auto before=panel.settings;
+    static int lastX=0,lastY=0;
     if(t.isPressed()){
+      lastX=t.x;lastY=t.y;
       if(!pressed){
         pressed=true;touchStart=now;
-        rebirthTouch=dead;
-        if(!dead){creature.beginTouch(t.x,t.y);}
-      }
+        const bool consumed=panel.down(t.x,t.y,now);
+        rebirthTouch=dead||consumed;
+        if(!rebirthTouch)creature.beginTouch(t.x,t.y);
+      }else if(panel.captures())panel.move(t.x,t.y,now);
       if(!dead&&!rebirthTouch)creature.moveTouch(t.x,t.y);
     }else if(pressed){
-      if(!dead&&!rebirthTouch)creature.endTouch(now-touchStart);
+      if(panel.captures())panel.up(lastX,lastY,now);
+      else if(!dead&&!rebirthTouch)creature.endTouch(now-touchStart);
       pressed=false;
     }
+    creature.input.premuto=t.isPressed()&&!rebirthTouch;
+    applyControls(before);
   }
 
-  if(!displayReady||now-lastFrame<33)return;
+  syncAudio(now);
+  if(!displayReady||now-lastFrame<(panel.moving()||panel.open?16u:33u))return;
   lastFrame=now;
-  if(view==lab::View::live){creature.update(now);syncAudio(now);}
+  if(view==lab::View::live){creature.update(now);panel.tick(now,creature);}
   else if(!viewDirty)return;
-  lab::renderView(pixels,creature,view);
-  M5.Display.pushImage(0,0,lab::width,lab::height,pixels);
+  if(savedWins!=creature.rewardDots/5){
+    savedWins=creature.rewardDots/5;
+
+  }
+  if(view==lab::View::live)sampleDeviceStatus(now);
+  if(unchangedPanel())return;
+  const uint32_t beginFrame=micros();
+  if(view!=lab::View::live||panel.shown<1)lab::renderView(pixels,creature,view);
+  if(view==lab::View::live)panel.draw(pixels,creature);
+  renderUs=micros()-beginFrame;
+  const uint32_t beforeTransfer=micros();
+  transferFrame();
+  transferUs=micros()-beforeTransfer;
+  if(renderUs+transferUs>worstFrameUs)worstFrameUs=renderUs+transferUs;
   if(view!=lab::View::live){
     Serial.printf("RGB565 FNV-1a: %08lx\n",static_cast<unsigned long>(lab::frameHash(pixels)));
   }

@@ -1,4 +1,5 @@
-#include "../CreatureLab/creature.h"
+#include "../CreatureLab/control_center.h"
+static lab::ControlCenter panel;
 
 static lab::Creature& simulation(){
     static lab::Creature instance;
@@ -8,16 +9,37 @@ static uint16_t pixels[lab::pixelCount];
 
 extern "C" {
 void reset(uint32_t now){simulation().reset(now); }
-void step(uint32_t now){simulation().update(now);}
-// Il pulsante della preview può agganciare il bersaglio prima di seguire il cuore.
-[[clang::export_name("tap_beat")]]
-void tapBeat(){
-    auto &creature=simulation();
-    if(creature.core.state()==creature_lab::State::GiocoFisico&&!creature.rhythm.heartActive){
-        creature.caught=fireflies::target((creature.now-creature.gameAt)*.001f);
-        creature.rhythm.begin(creature.now);
-    }else creature.gesture(lab::lightShake);
+[[clang::export_name("sound_block")]]
+int16_t* soundBlock(){
+    static int16_t samples[lab::SwarmAudio::block];
+    auto &c=simulation();
+    c.audio.render(samples,c.core.state(),c.rhythm.muted);
+    return samples;
 }
+void step(uint32_t now){simulation().update(now);}
+[[clang::export_name("panel_touch")]]
+int panelTouch(int action,int x,int y,uint32_t now){
+  if(action==0)return panel.down(x,y,now);
+  if(!panel.captures())return 0;
+  if(action==1)panel.move(x,y,now);else panel.up(x,y,now,action==3);
+  return 1;
+}
+[[clang::export_name("panel_status")]]
+void panelStatus(int percent,int charging,int bars){
+  panel.status.percent=percent;panel.status.charging=charging!=0;panel.status.bars=bars;
+}
+[[clang::export_name("panel_settings")]]
+unsigned panelSettings(){return panel.settings.packed();}
+[[clang::export_name("panel_load")]]
+void panelLoad(unsigned value){panel.settings.load(value);}
+[[clang::export_name("panel_frame")]]
+uint16_t* panelFrame(uint32_t now){
+  panel.tick(now,simulation());
+  if(panel.shown<1)lab::renderView(pixels,simulation(),lab::View::live);
+  panel.draw(pixels,simulation());return pixels;
+}
+[[clang::export_name("tap_beat")]]
+void tapBeat(){simulation().gesture(lab::lightShake);}
 void gesture(int e){simulation().gesture(e);}
 [[clang::export_name("contact_at")]]
 void contactAt(int x,int y){
@@ -33,6 +55,7 @@ void endTouch(uint32_t duration){simulation().endTouch(duration);}
 void param(int n,float v){
     auto &creature=simulation();
     switch(n){
+        case 73: creature.restoreWins(int(lab::Creature::clamp(v,0,100000)));break;
         case 0: creature.changeNeed(0,creature.food,int(v)-int(creature.food),lab::Creature::manual); break;
         case 1: creature.changeNeed(1,creature.energy,int(v)-int(creature.energy),lab::Creature::manual); break;
         case 2: creature.changeNeed(2,creature.mood,int(v)-int(creature.mood),lab::Creature::manual); break;
@@ -68,6 +91,8 @@ float get(int n){
     auto &creature=simulation();
     if(n>=62&&n<=65)return creature.needCause[n-62];
     if(n>=66&&n<=69)return creature.needDelta[n-66];
+    if(n==71)return lab::winningBeats;
+    if(n==72)return creature.invitationColor;
     if(n==70)return creature.foodClock;
     switch(n){
         case 0: return creature.food;
@@ -124,6 +149,9 @@ float get(int n){
         case 55: return creature.core.state()==creature_lab::State::Spaventato?
             creature_lab::Core::fearLimit-creature.core.fearIdle(creature.now):0;
         case 56: return creature.pokes;
+        case 74: return creature.wrongTaps;
+        case 75: return creature.fearTaps;
+        case 76: return creature.curiosity;
         case 57: return creature.energyClock;
         case 58: return creature.distressClock;
         case 52: return creature.rewardDots;

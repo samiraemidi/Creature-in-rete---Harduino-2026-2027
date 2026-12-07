@@ -20,7 +20,7 @@ def build():
 ok=build()
 if not a.watch:raise SystemExit(0 if ok else 1)
 handler=functools.partial(http.server.SimpleHTTPRequestHandler,directory=str(root));server=http.server.ThreadingHTTPServer(('127.0.0.1',8765),handler);threading.Thread(target=server.serve_forever,daemon=True).start();print('Aprire http://127.0.0.1:8765/CreatureLab.html',flush=True)
-files=[root/'CreatureLab/fireflies.h',root/'CreatureLab/creature.h',root/'CreatureLab/creature_lab_core.h',p/'bridge.cpp',p/'template.html',p/'wasm-include/math.h']; mt=lambda:tuple(f.stat().st_mtime_ns for f in files);last=mt()
+files=[root/'CreatureLab/control_center.h',root/'CreatureLab/swarm_audio.h',root/'CreatureLab/fireflies.h',root/'CreatureLab/creature.h',root/'CreatureLab/creature_lab_core.h',p/'bridge.cpp',p/'template.html',p/'wasm-include/math.h']; mt=lambda:tuple(f.stat().st_mtime_ns for f in files);last=mt()
 try:
     while True:
         time.sleep(.6);now=mt()
