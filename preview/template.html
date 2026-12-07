@@ -163,7 +163,7 @@ footer{margin-top:8px;font-size:11px}
           <li>Da 100 di energia un pallino si posa ogni 15 s. Sotto 30 lo sciame dorme. Guadagna 1 energia ogni 15 s di sonno; tocca o scopri per svegliarlo prima. Dopo 10 s di Storm lo sciame torna Sveglio. Un tocco durante Storm lo spaventa.</li>
           <li>Dalla schiusa, un punto nutrimento corrisponde a un pallino. Si consuma un punto ogni 10 s anche nel sonno. In Sveglio e Annoiato, umore −1 ogni 20 s e socialità −1 ogni 30 s. Carezza: umore +5, socialità +1. Voce vicina: socialità +3. Storm riuscito: umore +6. Ingresso in Unisono: socialità +8.</li>
           <li>Cinque tocchi da Sveglio o una scossa forte spaventano. Servono 10 carezze distinte. Ogni carezza riporta un gruppo verso il nuoto di Sveglio e rinnova i 20 s disponibili; ogni 10 s di paura perde 10 di umore e dopo 20 s entra in Malato. Durante il gioco segui le pulsazioni con scosse leggere.</li>
-          <li>In Salute → Malato con nutrimento &lt; 20. In Malato ogni carezza stabilizza un individuo. Per riprendere servono almeno tre cure e un individuo stabilizzato per ciascuno colpito. Anche con poco nutrimento si può recuperare e poi giocare. Durante la malattia, ogni 10 s un altro punto si arrossa e lo sciame perde 10 di umore ed energia. Il consumo di nutrimento resta di un punto ogni 10 s. A zero in uno dei tre valori entra in Morto. Sul fondo i punti perdono progressivamente il tremore e si spengono.</li>
+          <li>In Salute → Malato con nutrimento &lt; 20. In Malato ogni carezza stabilizza un individuo. Per riprendere servono almeno tre cure e un individuo stabilizzato per ciascuno colpito. Dopo la cura ci sono 30 s per tornare ad almeno 20 di nutrimento giocando. Durante la malattia, ogni 10 s un altro punto si arrossa e lo sciame perde 10 di umore ed energia. Il consumo di nutrimento resta di un punto ogni 10 s. A zero in uno dei tre valori entra in Morto. Sul fondo i punti perdono progressivamente il tremore e si spengono.</li>
           <li>Una carezza richiede uno spostamento di oltre 40 pixel complessivi sui due assi e un contatto di almeno 270 ms. Viene riconosciuta al rilascio, sia nella preview sia sul CoreS3. Il pulsante Carezza simula il gesto completo. Tenendo premuto da Sveglio per 1 s si avvia il gioco.</li>
           <li>Il cuore pulsa ogni 1,08 s. La tolleranza iniziale è ±240 ms, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. Ogni centro vale 2 di nutrimento; ogni vittoria vale altri 5 punti e colora fino a 5 pallini di arancione (massimo 100 individui).</li>
           <li>La copertura fisica richiede 0,9 s di prossimità. In Storm i primi 3 s sono di dispersione, poi la figura cambia ogni 2 s. In Unisono cambia ogni 1,5 s; il cooldown iniziale è 4 minuti. Il tocco attiva o silenzia il suono.</li>
@@ -208,7 +208,7 @@ footer{margin-top:8px;font-size:11px}
     const w = instance.exports;
     const practice=(await WebAssembly.instantiate(module,{env:{sinf:Math.sin,cosf:Math.cos}})).exports;
     let practiceTime=0;
-    const isPractice=state=>[0,1,2,3,5,6,8,9].includes(state);
+    const isPractice=state=>[0,1,2,3,4,5,6,7,8,9].includes(state);
     function startPractice(state){
       const origin=Math.floor(performance.now());
       practice.reset(origin);
@@ -216,6 +216,8 @@ footer{margin-top:8px;font-size:11px}
       practiceTime=origin+practice.get(51)*200+8000;
       practice.step(practiceTime);
       if(state===0)return;
+      if(state===4){practice.param(2,38);practiceTime+=300000;practice.step(practiceTime);return;}
+      if(state===7){practice.param(2,0);practice.step(practiceTime);return;}
       if(state===8){practice.param(1,100);practice.gesture(7);practice.step(practiceTime);return;}
       if(state===6){practice.gesture(1);practice.step(practiceTime);practiceTime+=20000;practice.step(practiceTime);return;}
       if(state===3||state===5){practice.gesture(state===3?3:1);practice.step(practiceTime);return;}
@@ -326,7 +328,7 @@ footer{margin-top:8px;font-size:11px}
       write('monitor-social', social);
       needRows.forEach(({row,name},i)=>{
         const delta=engine.get(66+i), reason=causes[engine.get(62+i)];
-        const label=name+' · '+(delta?(delta>0?'+':'')+delta+' · ':'')+reason;
+        const label=name+' '+engine.get(i)+'/100 · '+(delta?(delta>0?'+':'')+delta+' · ':'')+reason;
         if(row.textContent!==label)row.textContent=label;
       });
       const running=live&&(inspectedState===null||isPractice(inspectedState))&&!([7,9,10].includes(state));

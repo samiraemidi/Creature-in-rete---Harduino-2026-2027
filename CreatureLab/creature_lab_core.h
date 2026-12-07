@@ -124,7 +124,7 @@ public:
             return effects;
         }
 
-        if(in.nutrimento>=20) recovering_=false;
+        if(in.nutrimento>=20 || (recovering_ && now-recoveredAt_>=30000)) recovering_=false;
         if(in.nutrimento<20 && !recovering_ && state_!=State::Malato){
             enter(State::Malato,now);
             return effects;
@@ -186,7 +186,7 @@ public:
             }else if(fearIdle(now)>=fearLimit) enter(State::Malato,now);
             break;
         case State::Malato:
-            if(in.carezza && ++healed_>=careGoal(now)){recovering_=true;enter(State::Sveglio,now); }
+            if(in.carezza && ++healed_>=careGoal(now)){recovering_=true;recoveredAt_=now;enter(State::Sveglio,now); }
             break;
         default:
             break;
@@ -256,6 +256,7 @@ private:
 
     Config config_;
     State state_ = State::Nessuno;
+    uint32_t recoveredAt_=0;
     bool recovering_=false;
     int healed_=0,soothed_=0;
     uint32_t strokes_[calmGroups]{};
