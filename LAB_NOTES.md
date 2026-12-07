@@ -156,3 +156,10 @@ Dieci carezze distinte richiamano dieci gruppi. Ogni gruppo conserva la velocit�
 La preview e il touchscreen usano lo stesso riconoscimento al rilascio. Dopo quattro tocchi, una carezza di almeno 270 ms con uno spostamento superiore a 40 pixel lascia il contatore a quattro. Il quinto tocco breve spaventa. In Malato ogni carezza stabilizza un individuo. Per la prova si richiedono almeno tre cure, aumentando il totale se sono stati colpiti più individui. Una volta guarito, lo sciame può giocare per recuperare il nutrimento.
 
 Verificati nel motore WebAssembly i gesti, il recupero, un battito che porta il nutrimento da 12 a 14, il cambio del silenziamento e il rifiuto dell’invito durante il cooldown. In pagina sono stati verificati l’ingresso in Unisono dal diagramma e il ritorno alla sessione live. Sketch compilato per CoreS3. Il comfort della carezza e il suono dell’altoparlante richiedono una prova fisica.
+
+## 3 dicembre · Forma iniziale a filamenti
+
+Il corpo iniziale è una membrana cava con fasci ciano, verde acqua e oro tenue che si aprono ai lati. I tocchi agitano le correnti e al sesto la membrana si dissolve. Verificati il fotogramma WebAssembly a 320 × 240, il conteggio dei sei tocchi e il ritorno a Sveglio dopo la schiusa.
+
+### Radici ancorate
+Prima della schiusa il tocco deforma la membrana tra i due punti di attacco. Il confronto fra fotogrammi allo stesso istante, con e senza tocco, mostra la stessa immagine nelle due zone laterali. Al sesto tocco i filamenti cedono in successione. I frammenti partono sia dall’uovo sia dalle radici e raggiungono sul bordo inferiore le posizioni verso cui nuota lo sciame. Verificati il conteggio dei tocchi e il ritorno a Sveglio nel WebAssembly.

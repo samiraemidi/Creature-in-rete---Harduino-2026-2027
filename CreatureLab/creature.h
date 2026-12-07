@@ -190,46 +190,68 @@ inline void drawEmber(SwarmSink &sink,float cx,float cy,float radius,float phase
   }
 }
 
-// Accumulo di luce subpixel sui filamenti; lo spazio tra i fasci resta nero.
-inline void silkPixel(uint16_t* out,float x,float y,float power,bool glint=false){
+// Luce additiva in RGB565: ogni filo contribuisce anche fra due pixel.
+inline void silkPixel(uint16_t* out,float x,float y,float power,creature_lab::Rgb color){
+  if(x<0||x>=width-1||y<0||y>=height-1)return;
   const int ix=int(x),iy=int(y);
-  if(ix<0||ix>=width-1||iy<0||iy>=height-1)return;
   for(int j=0;j<2;j++)for(int k=0;k<2;k++){
     const float weight=(k?x-ix:1-x+ix)*(j?y-iy:1-y+iy)*power;
     auto &pixel=out[(iy+j)*width+ix+k];
-    const int r=(pixel>>11)+int(weight*(glint?31:19));
-    const int g=((pixel>>5)&63)+int(weight*(glint?63:36));
-    const int b=(pixel&31)+int(weight*31);
+    const int r=(pixel>>11)+int(weight*color.r/8+.5f);
+    const int g=((pixel>>5)&63)+int(weight*color.g/4+.5f);
+    const int b=(pixel&31)+int(weight*color.b/8+.5f);
     pixel=uint16_t(((r>31?31:r)<<11)|((g>63?63:g)<<5)|(b>31?31:b));
   }
 }
+// Coordinate locali delle radici, fissate ai due poli fino alla schiusa.
+inline fireflies::Point rootPoint(int strand,int side,float radius,float u){
+  using namespace fireflies;
+  const float fan=2*unit(strand,side+10)-1;
+  const float length=45+44*unit(strand,side+13);
+  return {side*(radius+length*u),fan*(38*u*(1.85f*u-.65f)+9*(1-u)*(1-u))};
+}
 inline void drawMembrane(uint16_t* out,int taps,float clock,float age){
   using namespace fireflies;
-  const float intact=taps==creature_lab::hatchTouches?1-ease(age/.24f):1;
-  if(intact<=0)return;
-  const float tension=taps?(float(taps-1)+ease(age/.25f))/creature_lab::hatchTouches:0;
-  const float surge=tension*(1-ease(age/.7f))*wave(age*17);
-  const float flutter=taps?(1-ease(age/.65f))*wave(age*23):0;
-  for(int strand=0;strand<96;strand++){
-    const float root=strand*Tau/96;
-    const float fan=wave(5*root+.16f*clock);
-    for(int j=0;j<=80;j++){
-      const float u=j/80.f;
-      const float curl=wave(Tau*u+2*root-clock*.27f);
-      const float angle=root+.17f*fan+1.28f*(1-u)*fan+
-        (.28f+.85f*tension)*curl*(1-u)+tension*wave(4*root+7*u+clock*.78f)*(1-u)
-        +.28f*surge*wave(3*root+5*u)*(1-u);
-      const float radius=bubbleRadius*u*(1+.029f*wave(5*root+clock*.48f)+.015f*flutter*fan);
-      const float x=centerX+radius*wave(angle+Tau/4),y=centerY+radius*wave(angle);
-      const bool spark=(j+strand*13+int(clock*(4+strand%3)))%79==0;
-      silkPixel(out,x,y,intact*(spark?1.55f:.18f+.36f*u*u),spark);
-    }
+  const bool breaking=taps==creature_lab::hatchTouches;
+  if(breaking&&age>=.52f)return;
+  const float tension=taps?(taps-1+ease(age/.26f))/creature_lab::hatchTouches:0;
+  const float ripple=taps?(1-ease(age/.85f))*wave(age*17):0;
+  constexpr int steps=144;
+  float longitude[steps+1],section[steps+1];
+  for(int j=0;j<=steps;++j){
+    const float angle=Tau*.5f*j/steps;
+    longitude[j]=-wave(angle+Tau*.25f);
+    section[j]=wave(angle);
   }
-  for(int j=0;j<420;j++){
-    const float a=Tau*j/420, f=wave(5*a+clock*.48f);
-    const float r=bubbleRadius*(1+.029f*f+.015f*flutter*wave(5*a+.16f*clock));
-    silkPixel(out,centerX+r*wave(a+Tau/4),centerY+r*wave(a),
-              intact*(.68f+.39f*wave(3*a+clock)),false);
+  for(int i=0;i<94;++i){
+    const float seed=unit(i,2), phase=Tau*unit(i,5);
+    const float gold=unit(i,7);
+    const creature_lab::Rgb ink=gold>.77f?creature_lab::Rgb{179,174,88}:
+      gold>.42f?creature_lab::Rgb{45,194,163}:creature_lab::Rgb{31,151,194};
+    const float drift=.20f*wave(clock*.51f+phase)+tension*.48f*wave(clock*1.3f+phase);
+    const float base=(i%2?0.f:Tau*.5f)+(seed-.5f)*(i%5?1.38f:4.7f)+drift;
+    const float twist=(.32f+unit(i,3)*.74f)*(i%4?1:-1);
+    const float radius=bubbleRadius*(.96f+.055f*unit(i,4));
+    const float intact=breaking?1-ease((age-.22f*seed)/.30f):1;
+    if(intact<=0)continue;
+    const float glint=.5f+.48f*wave(clock*(.25f+.14f*seed)+phase);
+    for(int j=0;j<=steps;++j){
+      const float u=float(j)/steps, x=longitude[j], arch=section[j];
+      const float winding=base+twist*x+arch*(.65f+tension*.65f+ripple*.16f);
+      const float depth=wave(winding), y=wave(winding+Tau*.25f);
+      const float px=centerX+radius*(x+.24f*arch*arch*depth);
+      const float py=centerY+radius*arch*y+arch*arch*ripple*(4+6*tension);
+      const float sparkle=bounded(1-steps*(u>glint?u-glint:glint-u));
+      silkPixel(out,px,py,intact*(.09f+.12f*seed+.77f*sparkle),ink);
+    }
+    for(int side=-1;side<=1;side+=2){
+      for(int j=0;j<=84;++j){
+        const float u=j/84.f;
+        const Point root=rootPoint(i,side,radius,u);
+        silkPixel(out,centerX+root.x,centerY+root.y,
+          intact*(j==84?.66f:.08f+.06f*(1-u)),ink);
+      }
+    }
   }
 }
 inline void drawCrumbs(uint16_t* out,float age){
@@ -237,12 +259,19 @@ inline void drawCrumbs(uint16_t* out,float age){
   if(age>=4.9f)return;
   for(int i=0;i<100;i++){
     const Point floor=crumb(i);
-    const float a=i*2.39996f, fall=bounded(age/(.66f+.56f*unit(i,2)));
-    const float x=centerX+bubbleRadius*wave(a)*(1-fall)+floor.x*fall;
-    const float y=centerY+bubbleRadius*wave(a+Tau/4)*(1-fall*fall)+floor.y*fall*fall;
+    const int strand=i%94;
+    const float released=age-.22f*unit(strand,2);
+    if(released<0)continue;
+    const float a=i*2.39996f;
+    const float radius=bubbleRadius*(.96f+.055f*unit(strand,4));
+    Point source={radius*wave(a),radius*wave(a+Tau/4)};
+    if(i%3!=0)source=rootPoint(strand,i%3==1?-1:1,radius,unit(i,19));
+    const float fall=bounded(released/(.66f+.56f*unit(i,2)));
+    const float x=centerX+source.x+(floor.x-source.x)*ease(fall);
+    const float y=centerY+source.y+(floor.y-source.y)*fall*fall;
     const float dim=1-ease((age-4.1f-unit(i,3)*.25f)/.55f);
     const int px=int(x+.5f),py=int(y+.5f);
-    out[py*width+px]=creature_lab::rgb565({uint8_t(152*dim),uint8_t(146*dim),uint8_t(249*dim)});
+    out[py*width+px]=creature_lab::rgb565({uint8_t((i%5?49:179)*dim),uint8_t(186*dim),uint8_t((i%5?179:88)*dim)});
   }
 }
 
@@ -307,6 +336,27 @@ struct Creature {
   int form=0, pokes=0, rewardDots=0;
   bool fleeing=false;
   uint32_t energyClock=0, distressClock=0;
+  uint32_t foodClock=0, solitudeClock=0, boredomClock=0;
+  int finalPopulation=0;
+  enum Cause { initial, metabolism, beat, victory, activity, sleep, fear, illness, stroke, speech, solitude, boredom, meeting, manual };
+  Cause needCause[4]={initial,initial,initial,initial};
+  int needDelta[4]={};
+  void changeNeed(int id,float &value,int amount,Cause cause){
+    const float next=clamp(value+amount,0,100);
+    if(next==value)return;
+    needDelta[id]=int(next-value);
+    needCause[id]=cause;
+    value=next;
+  }
+  static int ticks(uint32_t &clock,uint32_t dt,uint32_t period){
+    const uint64_t total=uint64_t(clock)+dt;
+    clock=total%period;
+    return total/period;
+  }
+  bool hasHatched() const {
+    using creature_lab::State;
+    return core.state()!=State::Nessuno&&core.state()!=State::Nascita&&core.state()!=State::Morto;
+  }
   bool earlyWake=false,wasCovered=false;
   float resting=0,illnessAtDeath=0;
   uint32_t fleeAt=0,sleepSeed=0,fearAt=0;
@@ -376,11 +426,11 @@ struct Creature {
   void gesture(int event){
     lastGesture=event;
     switch(event){
-      case caress: input.carezza=true; mood=clamp(mood+5,0,100);accent=caress;touchQueued=true;break;
+      case caress: input.carezza=true; if(hasHatched()){changeNeed(2,mood,5,stroke);changeNeed(3,social,1,stroke);solitudeClock=0;}accent=caress;touchQueued=true;break;
       case shake: input.scossaForte=true;break;
       case feed: break;
       case cover: input.coperto=true;break;
-      case voice: social=clamp(social+3,0,100);accent=voice;touchQueued=true;break;
+      case voice: if(hasHatched()){changeNeed(3,social,3,speech);solitudeClock=0;}accent=voice;touchQueued=true;break;
       case uncover:
         input.coperto=false;input.wake=true;
 
@@ -402,8 +452,7 @@ struct Creature {
           if(dx*dx+dy*dy<=18*18){caught=p;rhythm.begin(now);}
         }
         if(core.state()==creature_lab::State::Unisono)rhythm.muted=!rhythm.muted;
-        else if(core.state()==creature_lab::State::Sveglio||core.state()==creature_lab::State::Annoiato)
-          mood=clamp(mood+10,0,100);
+
         accent=caress;touchQueued=true;break;
     }
   }
@@ -435,7 +484,14 @@ struct Creature {
       touchQueued=false;
     }
     if(touched&&now-touchAt>=600)touched=false;
-    if(previous==State::GiocoFisico && rhythm.accepted>priorHits)food=clamp(food+2,0,100);
+    const int populationBefore=int(food);
+    if(hasHatched())changeNeed(0,food,-ticks(foodClock,dt,10000),metabolism);
+    if(previous==State::GiocoFisico && rhythm.accepted>priorHits)changeNeed(0,food,2,beat);
+    if(input.ritmoCompletato&&previous==State::GiocoFisico)changeNeed(0,food,5,victory);
+    if(previous==State::Sveglio||previous==State::Annoiato){
+      changeNeed(2,mood,-ticks(boredomClock,dt,20000),boredom);
+      changeNeed(3,social,-ticks(solitudeClock,dt,30000),solitude);
+    }
     const bool active=previous==State::Sveglio||previous==State::Annoiato||
                       previous==State::GiocoFisico||previous==State::Storm;
     if(active||previous==State::Dorme){
@@ -443,7 +499,7 @@ struct Creature {
       const uint32_t ticks=energyClock/15000;
       energyClock%=15000;
       if(ticks){
-        energy=clamp(energy+(previous==State::Dorme?1.f:-1.f)*ticks,0,100);
+        changeNeed(1,energy,previous==State::Dorme?int(ticks):-int(ticks),previous==State::Dorme?sleep:activity);
         earlyWake=false;
       }
     }
@@ -451,9 +507,9 @@ struct Creature {
       distressClock+=dt;
       const float loss=10.f*(distressClock/10000);
       distressClock%=10000;
-      mood=clamp(mood-loss,0,100);
+      changeNeed(2,mood,-int(loss),previous==State::Malato?illness:fear);
       if(previous==State::Malato){
-        food=clamp(food-loss,0,100);energy=clamp(energy-loss,0,100);
+        changeNeed(1,energy,-int(loss),illness);
       }
     }
     if(previous==State::Dorme&&wasCovered&&!input.coperto)input.wake=true;
@@ -468,7 +524,13 @@ struct Creature {
     if(previous==State::Malato && core.healed()>healedBefore) recoveryAt[healedBefore%16]=now;
     input.carezza=input.gioco=input.scossaForte=input.invito=false;
     const auto state=core.state();
-    if(previous==State::GiocoFisico&&state==State::Storm)rewardDots+=5;
+    if(previous==State::GiocoFisico&&state==State::Storm){
+      rewardDots=int(clamp(rewardDots+5,0,food));
+      changeNeed(2,mood,6,victory);
+    }
+    if(hasHatched()&&rewardDots>int(food))rewardDots=int(food);
+    if(state==State::Morto&&previous!=state)finalPopulation=populationBefore;
+    if(state==State::Unisono&&previous!=state){changeNeed(3,social,8,meeting);solitudeClock=0;}
     if(state!=previous){
       if(state==State::Morto)illnessAtDeath=previous==State::Malato?(now-transitionAt)*.001f:0;
       distressClock=0;
@@ -512,6 +574,8 @@ struct Creature {
       mood=defaults.umore;
       food=defaults.nutrimento;
       social=65;
+      foodClock=solitudeClock=boredomClock=0;
+      for(int i=0;i<4;i++){needCause[i]=initial;needDelta[i]=0;}
       touched=false;
       growth=1;
       shownScale=0;
@@ -608,7 +672,9 @@ struct Creature {
       const int offsetX=screenSpace?0:ox, offsetY=screenSpace?0:oy;
       const float awakeScale=sink.scale, awakeSpread=sink.spread;
       sink.scale=sink.spread=1;sink.form=0;sink.centerOffsetX=sink.centerOffsetY=0;
-      const int count=unison?480+rewardDots+int(1920*ease(seconds/2.5f)):storm?154+rewardDots:(birth&&cracks<creature_lab::hatchTouches?0:154+rewardDots);
+      const int population=dead&&live?finalPopulation:int(clamp(food,0,100));
+      const int count=unison?5*population+int(19*population*ease(seconds/2.5f)):
+        birth&&cracks<creature_lab::hatchTouches?0:population;
       const float clock=live?now*.001f:seconds;
       const float blendTime=storm?.48f:.62f;
       const float blend=live?bounded((now-transitionAt)*.001f/blendTime):1;
@@ -624,7 +690,7 @@ struct Creature {
           if((storm||unison||boredState||sickState)&&t<0)continue;
           float strength=1;
           Point pos;
-          auto color=(storm||i>=154)?orange:white;
+          auto color=(storm||i<rewardDots)?orange:white;
           if(game){
             const float colored=bounded(hits-(i%6));
             color={255,uint8_t((255-131*colored)*(1-.95f*alarm)),uint8_t((255-228*colored)*(1-.95f*alarm))};
@@ -707,7 +773,7 @@ struct Creature {
             const Point path=orbit(i,(clock-lag)*speed);
             px+=(centerX+ox+path.x*awakeScale*awakeSpread-px)*home;
             py+=(centerY+oy+path.y*awakeScale-py)*home;
-            if(i<154)color={255,uint8_t(124+131*home),uint8_t(27+228*home)};
+            if(i>=rewardDots)color={255,uint8_t(124+131*home),uint8_t(27+228*home)};
           }
           if(state==State::Sveglio||storm||game||boredState){
             if(state==State::Sveglio&&live&&fleeing){

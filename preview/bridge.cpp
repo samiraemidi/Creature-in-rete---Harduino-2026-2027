@@ -33,10 +33,10 @@ void endTouch(uint32_t duration){simulation().endTouch(duration);}
 void param(int n,float v){
     auto &creature=simulation();
     switch(n){
-        case 0: creature.food=v; break;
-        case 1: creature.energy=v; break;
-        case 2: creature.mood=v; break;
-        case 3: creature.social=v; break;
+        case 0: creature.changeNeed(0,creature.food,int(v)-int(creature.food),lab::Creature::manual); break;
+        case 1: creature.changeNeed(1,creature.energy,int(v)-int(creature.energy),lab::Creature::manual); break;
+        case 2: creature.changeNeed(2,creature.mood,int(v)-int(creature.mood),lab::Creature::manual); break;
+        case 3: creature.changeNeed(3,creature.social,int(v)-int(creature.social),lab::Creature::manual); break;
         case 4: creature.elasticity=v; break;
         case 5: creature.speed=v; break;
         case 6: creature.detail=v; break;
@@ -66,6 +66,9 @@ void param(int n,float v){
 }
 float get(int n){
     auto &creature=simulation();
+    if(n>=62&&n<=65)return creature.needCause[n-62];
+    if(n>=66&&n<=69)return creature.needDelta[n-66];
+    if(n==70)return creature.foodClock;
     switch(n){
         case 0: return creature.food;
         case 1: return creature.energy;

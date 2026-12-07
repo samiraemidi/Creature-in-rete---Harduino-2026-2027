@@ -124,16 +124,16 @@ public:
             return effects;
         }
 
+        if(in.nutrimento>=20) recovering_=false;
+        if(in.nutrimento<20 && !recovering_ && state_!=State::Malato){
+            enter(State::Malato,now);
+            return effects;
+        }
         if(!in.coperto)ignoreCover_=false;
         if (((in.coperto&&!ignoreCover_)||in.tired) && (state_==State::Sveglio||state_==State::Annoiato||state_==State::GiocoFisico)){
             enter(State::Dorme,now);return effects;
         }
         if (healthy(state_) && state_!=State::Dorme) {
-            if(in.nutrimento>=20) recovering_=false;
-            if (in.nutrimento < 20 && !recovering_) {
-                enter(State::Malato, now);
-                return effects;
-            }
             if (in.scossaForte) {
                 saveHealthy(now);
                 enter(State::Spaventato, now);

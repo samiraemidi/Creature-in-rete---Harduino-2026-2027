@@ -161,10 +161,11 @@ footer{margin-top:8px;font-size:11px}
           <li>Sveglio → Gioco fisico con Gioco ed energia &gt; 30. Gioco fisico → Storm al sesto battito corretto consecutivo, senza un’attesa aggiuntiva. Il cuore attende il primo battito a tempo. Da quel momento inizia la partita di massimo 2 min.</li>
           <li>Sveglio → Annoiato dopo almeno 5 min con umore &lt; 40. Dopo 2 min, Annoiato → Sveglio con umore &lt; 40, altrimenti → Gioco fisico.</li>
           <li>Da 100 di energia un pallino si posa ogni 15 s. Sotto 30 lo sciame dorme. Guadagna 1 energia ogni 15 s di sonno; tocca o scopri per svegliarlo prima. Dopo 10 s di Storm lo sciame torna Sveglio. Un tocco durante Storm lo spaventa.</li>
+          <li>Dalla schiusa, un punto nutrimento corrisponde a un pallino. Si consuma un punto ogni 10 s anche nel sonno. In Sveglio e Annoiato, umore −1 ogni 20 s e socialità −1 ogni 30 s. Carezza: umore +5, socialità +1. Voce vicina: socialità +3. Storm riuscito: umore +6. Ingresso in Unisono: socialità +8.</li>
           <li>Cinque tocchi da Sveglio o una scossa forte spaventano. Servono 10 carezze distinte. Ogni carezza riporta un gruppo verso il nuoto di Sveglio e rinnova i 20 s disponibili; ogni 10 s di paura perde 10 di umore e dopo 20 s entra in Malato. Durante il gioco segui le pulsazioni con scosse leggere.</li>
-          <li>In Salute → Malato con nutrimento &lt; 20. In Malato ogni carezza stabilizza un individuo. Per riprendere servono almeno tre cure e un individuo stabilizzato per ciascuno colpito. Anche con poco nutrimento si può recuperare e poi giocare. Durante la malattia, ogni 10 s un altro punto si arrossa e lo sciame perde 10 di umore, energia e nutrimento. A zero in uno dei tre valori entra in Morto. Sul fondo i punti perdono progressivamente il tremore e si spengono.</li>
+          <li>In Salute → Malato con nutrimento &lt; 20. In Malato ogni carezza stabilizza un individuo. Per riprendere servono almeno tre cure e un individuo stabilizzato per ciascuno colpito. Anche con poco nutrimento si può recuperare e poi giocare. Durante la malattia, ogni 10 s un altro punto si arrossa e lo sciame perde 10 di umore ed energia. Il consumo di nutrimento resta di un punto ogni 10 s. A zero in uno dei tre valori entra in Morto. Sul fondo i punti perdono progressivamente il tremore e si spengono.</li>
           <li>Una carezza richiede uno spostamento di oltre 40 pixel complessivi sui due assi e un contatto di almeno 270 ms. Viene riconosciuta al rilascio, sia nella preview sia sul CoreS3. Il pulsante Carezza simula il gesto completo. Tenendo premuto da Sveglio per 1 s si avvia il gioco.</li>
-          <li>Il cuore pulsa ogni 1,08 s. La tolleranza iniziale è ±240 ms, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. Ogni centro vale 2 di nutrimento; ogni vittoria aggiunge 5 pallini arancioni.</li>
+          <li>Il cuore pulsa ogni 1,08 s. La tolleranza iniziale è ±240 ms, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. Ogni centro vale 2 di nutrimento; ogni vittoria vale altri 5 punti e colora fino a 5 pallini di arancione (massimo 100 individui).</li>
           <li>La copertura fisica richiede 0,9 s di prossimità. In Storm i primi 3 s sono di dispersione, poi la figura cambia ogni 2 s. In Unisono cambia ogni 1,5 s; il cooldown iniziale è 4 minuti. Il tocco attiva o silenzia il suono.</li>
           <li>Alla nascita e dopo la rinascita, tocca sei volte la bolla al centro. Lo sciame ricopre e mangia i granuli caduti sul bordo inferiore e diventa Sveglio. In Morto tieni premuto 5 s per rinascere. L’invito esterno è simulato. Richiede energia &gt; 80 e cooldown scaduto. Unisono dura 8 s iniziali, poi riprende lo stato precedente.</li>
         </ul>
@@ -186,6 +187,8 @@ footer{margin-top:8px;font-size:11px}
         <div><dt>Energia</dt><dd id="monitor-energy">—</dd></div>
         <div><dt>Socialità</dt><dd id="monitor-social">—</dd></div>
       </dl>
+      <p id="food-countdown"></p>
+      <details open><summary>Ultima variazione per bisogno</summary><ul id="need-changes"></ul></details>
 </div></section>
 <footer>Preview: il C++ condiviso genera i pixel e le reazioni. Giocare nutre lo sciame e dormire ricarica l’energia. I cursori permettono di provare valori diversi; non è il nucleo del corso. Sensori e gesti del browser sono sintetici. Gli inviti sono locali e la copertura è simulata.</footer></main>
 <script>
@@ -278,6 +281,12 @@ footer{margin-top:8px;font-size:11px}
       if (target.textContent !== String(value)) target.textContent = value;
     };
     const displayedEngine=()=>isPractice(inspectedState)?practice:w;
+    const causes=['Valore iniziale','Tempo trascorso','Battito a tempo','Storm riuscito','Attività','Sonno','Paura','Malattia','Carezza','Voce vicina','Tempo in solitudine','Tempo in veglia tranquilla','Incontro in Unisono','Cursore manuale'];
+    const needRows=['Nutrimento','Energia','Umore','Socialità'].map(name=>{
+      const row=document.createElement('li');
+      find('need-changes').append(row);
+      return {row,name};
+    });
     function updateMonitor(live) {
       const engine=displayedEngine();
       const state=engine.core_state(), generation=engine.generation();
@@ -315,6 +324,13 @@ footer{margin-top:8px;font-size:11px}
       write('monitor-hunger', Math.round((100 - food) * 10) / 10);
       write('monitor-energy', energy);
       write('monitor-social', social);
+      needRows.forEach(({row,name},i)=>{
+        const delta=engine.get(66+i), reason=causes[engine.get(62+i)];
+        const label=name+' · '+(delta?(delta>0?'+':'')+delta+' · ':'')+reason;
+        if(row.textContent!==label)row.textContent=label;
+      });
+      const running=live&&(inspectedState===null||isPractice(inspectedState))&&!([7,9,10].includes(state));
+      write('food-countdown',running?food+' pallini · prossimo consumo fra '+Math.ceil((10000-engine.get(70))/1000)+' s':'Consumo di nutrimento sospeso');
       const scale = find('mood-scale');
       if (scale.getAttribute('aria-valuenow') !== String(mood)) {
         scale.setAttribute('aria-valuenow', mood);
