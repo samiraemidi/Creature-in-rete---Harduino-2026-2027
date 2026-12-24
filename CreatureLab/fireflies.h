@@ -62,6 +62,25 @@ inline Point burst(int i,float t,bool intrusive){
     return {folded(t*v*wave(a)+21*(wave(a+t*bend)-wave(a)),158),
             folded(t*v*wave(a+Tau/4)+18*(wave(a-t*bend)-wave(a)),118)};
 }
+// Rimbalzo morbido sulla parete: oltre il bordo la traiettoria torna indietro
+// a velocità ridotta, sempre meno quanto più l'urto è profondo.
+inline float softWall(float p,float low,float high){
+    const float over=p<low?low-p:p>high?p-high:0;
+    if(over<=0)return p;
+    const float back=.45f*over/(1+over/45);
+    return p<low?low+back:high-back;
+}
+// Angolo di un vettore in radianti, senza libm. Errore sotto un centesimo di radiante.
+inline float angleOf(float x,float y){
+    const float ax=x<0?-x:x, ay=y<0?-y:y, big=ax>ay?ax:ay;
+    if(big<=0)return 0;
+    const float a=(ax<ay?ax:ay)/big, s=a*a;
+    float r=((-.0464964749f*s+.15931422f)*s-.327622764f)*s*a+a;
+    if(ay>ax)r=Tau/4-r;
+    if(x<0)r=Tau/2-r;
+    return y<0?-r:r;
+}
+inline float wrapAngle(float a){return a>Tau/2?a-Tau:a< -Tau/2?a+Tau:a;}
 inline float bounded(float v){return v<0?0:v>1?1:v;}
 inline float ease(float x){x=bounded(x);return x*x*(3-2*x);}
 inline Point between(Point a,Point b,float u){return {a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u};}

@@ -5,7 +5,7 @@ using creature_lab::State;
 static void run(lab::Creature& c,int ms){for(int i=0;i<ms;i+=10)c.update(c.now+10);}
 static void sick(lab::Creature& c,int wins){
   c.reset();c.update(100);c.forceState(State::Sveglio);run(c,100);
-  c.restoreWins(wins);c.food=20;run(c,20);
+  c.restoreWins(wins);c.food=creature_lab::sickFood;run(c,20);
   assert(c.core.state()==State::Malato&&c.coloredDots()==wins*5);
 }
 static void feed(lab::Creature& c,int ms){
@@ -19,7 +19,7 @@ int main(){
   const int left=c.coloredDots();
   assert(left<20&&left>0&&c.rewardDots==20);
   feed(c,30000);
-  assert(c.core.state()==State::Sveglio&&c.food>40&&c.coloredDots()==left&&c.rewardDots==20);
+  assert(c.core.state()==State::Sveglio&&c.food>30&&c.coloredDots()==left&&c.rewardDots==20);
   // Da sana il digiuno non toglie colori.
   c.food=22;run(c,60000);assert(c.coloredDots()==left);
   // Persi tutti i colorati, le vittorie tornano a zero e il cibo porta solo bianchi.

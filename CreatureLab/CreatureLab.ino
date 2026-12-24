@@ -68,20 +68,20 @@ static progress::Journal journal;
 static lab::Creature creature;
 alignas(4) static uint16_t pixels[lab::pixelCount];
 static lab::View view=lab::View::live;
-static uint32_t lastFrame=0,lastImu=0,lastShake=0,touchStart=0;
+static uint32_t lastFrame=0,lastImu=0,touchStart=0;
 static bool pressed=false,displayReady=false,imuEnabled=true,viewDirty=true;
 static bool rebirthTouch=false, manualCover=false, handPresent=false;
 static uint32_t handChanged=0;
 
 struct TiltCalibration {
   static constexpr int sampleCount=64;
-  float neutralZ=0,sumZ=0,turn=0;
+  float neutralZ=0,sumZ=0;
   float anchor[3]={}, sumX=0, sumY=0, neutralX=0, neutralY=0, filteredX=0, filteredY=0;
   int samples=0;
 
   void begin(){
     samples=0;
-    sumX=sumY=sumZ=turn=0;
+    sumX=sumY=sumZ=0;
     filteredX=filteredY=0;
   }
 
@@ -107,7 +107,6 @@ struct TiltCalibration {
       return;
     }
 
-    if(magnitude>.8f&&magnitude<1.2f)turn+=(1-(x*neutralX+y*neutralY+z*neutralZ)/magnitude-turn)*dt/(.18f+dt);
     filteredX=filterAxis(filteredX,x-neutralX,dt);
     filteredY=filterAxis(filteredY,y-neutralY,dt);
   }
@@ -184,9 +183,7 @@ static void sampleBlow(uint32_t now,bool speakerRecent){
   }
 }
 
-static constexpr float lightShakeStart=.24f, lightShakeRelease=.12f, strongShakeStart=2.f;
-static uint32_t motionStarted=0;
-static bool motionPulse=false, motionStrong=false;
+static lab::ShakeDetector shakes; // soglie in creature.h
 static bool haveGravity=false;
 static float gravityX=0,gravityY=0,gravityZ=0;
 static volatile uint32_t speakerAt=0;
@@ -325,19 +322,15 @@ static void applyControls(const lab::DeviceSettings &before){
 }
 
 static void detectShake(uint32_t now,float acceleration,float strong){
-  if(!motionPulse&&(strong>=strongShakeStart||
-     (acceleration>=lightShakeStart&&now-lastShake>=130))){
-    motionPulse=true;motionStrong=false;motionStarted=now;
-  }
-  if(!motionPulse)return;
-  if(!motionStrong&&strong>=strongShakeStart){
-    creature.gesture(lab::shake);
-    motionStrong=true;
-  }
-  if(acceleration<lightShakeRelease){
-    if(!motionStrong&&now-motionStarted<420)creature.gesture(lab::lightShake);
-    motionPulse=false;
-    lastShake=now;
+  using lab::ShakeDetector;
+  switch(shakes.update(now,acceleration,strong,creature.core.state()==creature_lab::State::GiocoFisico)){
+    case ShakeDetector::beat: creature.gesture(lab::lightShake);break;
+    case ShakeDetector::strong: creature.gesture(lab::shake);[[fallthrough]];
+    case ShakeDetector::peak:
+      Serial.printf("[SCOSSA] picco %.1f g oltre la gravita', %d di %d\n",strong,
+        shakes.peaks?shakes.peaks:ShakeDetector::strongPeaks,ShakeDetector::strongPeaks);
+      break;
+    default: break;
   }
 }
 
@@ -386,6 +379,13 @@ static void syncAudio(uint32_t now){
     M5.Speaker.stop(0);speakerPlayed=false;
   }
   audioWanted=wanted;
+  static unsigned heardAmbients=0;
+  if(creature.audio.ambients!=heardAmbients){
+    heardAmbients=creature.audio.ambients;
+    Serial.printf("[AUDIO] paesaggio: %s, stato=%s, prossimo fra circa %lu s\n",
+      creature.audio.ambientKind==lab::SwarmAudio::respiro?"respiro interrotto":"vetro",
+      stateName(creature.core.state()),(unsigned long)((creature.ambientAt-creature.now)/1000));
+  }
   if(audioUnderruns.load()!=reportedUnderruns&&now-lastUnderrunWarn>=1000){
     Serial.printf("[AUDIO] WARN flusso interrotto %lu volte (totale), stato=%s\n",
       (unsigned long)audioUnderruns.load(),stateName(creature.core.state()));
@@ -422,6 +422,7 @@ static void printHelp(){
   Serial.println("[CMD] AUDIO: v volume 0/40/75/100 | + / - volume +-10 | 1 2 3 bip di prova | m guadagno atmosfera");
   Serial.println("[CMD] VIDEO: d diagnostica | f fotogramma confronto | l live | b cronometra il disegno");
   Serial.println("[CMD] SENSI: s IMU on/off | c calibra | o copertura | r scossa ritmica");
+  Serial.println("[CMD] respiro | vetro = prova i suoni del paesaggio (di solito uno a caso ogni 2-5 minuti)");
   Serial.println("[CMD] GIOCO: g gioco | u invito Unisono | t variante Storm | e energia 75/85 | n nutrimento 0");
 }
 
@@ -531,6 +532,12 @@ static void runLine(char *line){
     if(!unisono::rientra())Serial.println("Unisono: nessuna sessione lasciata in cui rientrare.");
     return;
   }
+  if(!strcmp(clean,"respiro")||!strcmp(clean,"vetro")){
+    bool started;
+    {AudioLock lock;started=creature.playAmbient(*clean=='r'?lab::SwarmAudio::respiro:lab::SwarmAudio::vetro);}
+    if(!started)Serial.printf("[AUDIO] suono non avviato: stato %s o altro suono in corso\n",stateName(creature.core.state()));
+    return;
+  }
   if(strcmp(clean,"stato")==0||strcmp(clean,"stati")==0){listStates();return;}
   if(strcmp(clean,"aiuto")==0||strcmp(clean,"help")==0){printHelp();listStates();return;}
   if(strncmp(clean,"stato ",6)==0){forceState(clean+6);return;}
@@ -613,17 +620,17 @@ static void runKey(int key){
     case 'l': view=lab::View::live;break;
     case 's':
       imuEnabled=!imuEnabled;
-      motionPulse=false;
+      shakes=lab::ShakeDetector{};
       haveGravity=false;
-      creature.turnRate=creature.tilt=creature.tiltY=creature.overturn=0;
+      creature.turnRate=creature.tilt=creature.tiltY=0;
       tilt.filteredX=tilt.filteredY=0;
       Serial.printf("IMU %s\n",imuEnabled?"attiva":"disattivata");
       return;
     case 'c':
       tilt.begin();
-      motionPulse=false;
+      shakes=lab::ShakeDetector{};
       haveGravity=false;
-      creature.turnRate=creature.tilt=creature.tiltY=creature.overturn=0;
+      creature.turnRate=creature.tilt=creature.tiltY=0;
       imuEnabled=true;
       Serial.println("Appoggia il CoreS3 nella posizione neutra e tienilo fermo.");
       return;
@@ -730,6 +737,7 @@ void setup(){
   if(!displayReady)Serial.println("Errore: il display logico deve essere 320x240.");
   M5.Display.fillScreen(TFT_BLACK);
   lastFrame=lastImu=millis();
+  creature.chance=esp_random()|1;
   creature.reset(lastFrame);
   Serial.printf("[BOOT] impostazioni salvate: volume=%d luminosita=%d aereo=%d giorno=%d | heap=%lu\n",
     panel.settings.volume,panel.settings.brightness,int(panel.settings.airplane),int(panel.settings.light),
@@ -861,7 +869,7 @@ void loop(){
         tilt.update(x,y,z,dt);
         // Nel sonno si segue la discesa del pannello, opposta alla X accelerometrica.
         creature.tilt=-tilt.filteredX;
-        creature.tiltY=tilt.filteredY;creature.overturn=tilt.turn;
+        creature.tiltY=tilt.filteredY;
         const float deviation=fabsf(sqrtf(x*x+y*y+z*z)-1.f);
         if(tilt.samples==tilt.sampleCount){
           if(!haveGravity){gravityX=x;gravityY=y;gravityZ=z;haveGravity=true;}
@@ -947,10 +955,6 @@ void loop(){
       Serial.printf("[FSM] %s -> %s | cibo=%.0f umore=%.0f energia=%.0f social=%.0f t=%lus\n",
         stateName(loggedState),stateName(state),creature.food,creature.mood,creature.energy,creature.social,
         (unsigned long)(now/1000));
-      if(loggedState==creature_lab::State::Dorme&&state==creature_lab::State::Spaventato)
-        Serial.printf("[SONNO] %s: posa x %.2f y %.2f giro %.2f | riferimento %.2f %.2f %.2f\n",
-          creature.input.sleepFright?"rovesciata":"stato scelto a mano",creature.tilt,creature.tiltY,creature.overturn,
-          creature.restX,creature.restY,creature.restTurn);
       loggedState=state;
     }
   }

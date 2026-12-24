@@ -17,6 +17,7 @@ Il suo firmware resta invariato. Invia `i` per le informazioni, `sd` per la list
 
 - [STAT] riporta i fotogrammi disegnati al secondo e i tempi medi/massimi in microsecondi per aggiornamento, disegno e trasferimento al display. Una tendina immobile può portare gli fps a zero. Il ciclo live punta a circa 30 fps (33 ms). `lcd` è il tempo che il ciclo spende per confrontare, copiare e aspettare il display; `invio` è la durata dell’ultimo trasferimento, svolto in parallelo.
 - [DEBUG FINE] conta soltanto l’intervallo misurato. Interruzioni, invii respinti e campioni al limite dovrebbero restare a zero. Il picco PCM precede il volume dello speaker. Questi dati non misurano il suono nell’aria. [SD] vuoti conta gli esaurimenti del buffer dalla partenza. Il comando `sd` elenca i gruppi, `suona sveglio` forza un gruppo fino al cambio stato o a `sd on`, `k` regola il livello dei brani.
+- [SCOSSA] riporta ogni picco oltre 3 g fuori dal gioco. Ne servono tre in un secondo per spaventare. Se compare quando la passi di mano o la appoggi, annota il valore.
 - [RADIO] riporta stato radio, canale, vicini, sessione, pacchetti ricevuti e scartati e le condizioni per proporre. Se `scartati` cresce c’è un dispositivo con un altro protocollo. Confronta gli ID delle schede, che devono essere diversi: con `ID DOPPIO` fissane uno con `#define UNISONO_ID n` prima dell’include.
 
 ## microSD

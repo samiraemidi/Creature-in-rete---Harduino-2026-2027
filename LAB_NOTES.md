@@ -347,3 +347,42 @@ Display e microSD condividono i fili: chi legge o scrive sulla SD deve tenere `B
 - **Pulsante Dorme.** Tenendo il CoreS3 inclinato, Dorme diventava subito Spaventato: contava l’inclinazione assoluta. Ora conta quanto cambia la posa durante il sonno. Nei primi 3 s la posa si assesta liberamente; poi appoggiarla non la spaventa, rovesciarla di colpo sì. Il seriale scrive il motivo con `[SONNO]`. Prova: `tests/sleep_pose.cpp`.
 - **microSD non rilevata.** Anche uno sketch minimo non la trova a 25, 4 e 0,4 MHz, con alimentazione attiva. Risolto togliendo e reinserendo la scheda a dispositivo spento: era il contatto. Salvataggio ripreso intatto.
 - **Storm.** Correnti, profondità e oscillazioni comuni si ricalcolavano per ogni pallino. Ora si calcolano una volta per fotogramma, o si riusano: 2048 pallini come prima e immagini equivalenti. Sul CoreS3 da circa 23 fps (nutrimento 99, disegno 30 ms) a circa 28 (nutrimento 85, disegno 21 ms).
+
+
+## 25 dicembre 2026 · Tolleranza, spavento, carezze e paesaggio sonoro
+
+Richieste di Claudia del 24 dicembre. I valori numerici sono proposte da provare con le persone.
+
+| Regola | Prima | Ora |
+|---|---|---|
+| Tolleranza sul battito | ±240 ms | ±320 ms (il battito più stretto dura 680 ms, le finestre non si toccano) |
+| Scossa che spaventa | un picco di 2 g oltre la gravità; in Storm bastavano 0,24 g | tre picchi di 3 g in un secondo, distanti almeno 80 ms, in ogni stato |
+| Spavento nel sonno | cambio di posa oltre circa 65° | solo la scossa molto forte |
+| Scossa leggera (0,24 g) | in ogni stato | solo in Gioco |
+| Nascita | tre tocchi o una scossa | tre tocchi |
+| Nutrimento alla nascita | 80 (240 pallini) | 20 (60 pallini) |
+| Soglia di Malato, guarigione | 20, 21 | 10, 11 |
+| Energia nel sonno | +1 ogni 10 s | +1 ogni 10 s, ogni 2,5 s con le carezze |
+| Umore con le carezze | nessun effetto | +1, al massimo ogni 2 s |
+
+- **Nascita e malattia.** Con 20 di nutrimento e soglia a 20 sarebbe nata malata. È cambiata solo la soglia, due costanti in `creature_lab_core.h` (`birthFood`, `sickFood`): dalla nascita ci sono circa 10 minuti per nutrirla. Effetto collaterale: chi si ammala ha già solo 30 pallini, quindi perde tutti i colorati in circa 40 s invece di 80.
+- **Fuori programma.** Le tre scosse leggere in Sveglio non arrivano più dall’accelerometro. Restano il comando `r` e la preview. Anche l’accento acuto in Unisono e il ritorno dell’uovo da Morto richiedono la scossa molto forte.
+- **Peso.** Molla smorzata in volo, attrito e rimbalzo a terra, rimbalzo morbido sulle pareti.
+- **Tocco nel sonno.** Sveglia al rilascio, altrimenti ogni carezza la sveglierebbe.
+- **Alone delle carezze.** Provvisorio, tutto in `paintCaress`.
+- **Suoni.** Respiro interrotto e vetro scelti da Claudia fra le proposte, con un solo timer di 2–5 minuti. Sul computer restano da 4 a 10 dB sotto la voce.
+
+Test nuovi `tests/gestures.cpp` e `tests/ambient.cpp`, riscritto `tests/sleep_pose.cpp`, aggiornati `birth_warning` e `lost_colors`. Tutti gli otto test superati sul computer.
+
+Sul CoreS3 68:EE:8F:D8:2B:68, con nutrimento 77–79: partita ripresa dalla microSD, nessun crash in circa 2 minuti di prove, nessuna interruzione audio.
+
+| Stato | Fotogrammi al secondo | Disegno |
+|---|---|---|
+| Sveglio, anche con respiro interrotto | 30 | 7–8 ms |
+| Storm | circa 30, 25–27 nei primi due secondi | 20 ms |
+| Dorme con vetro | 30 | 6 ms |
+| Annoiato con respiro interrotto | 30 | 7 ms |
+
+Memoria globale 79%, memoria interna libera 21 KB, minimo 16 KB, come prima.
+
+Da provare a mano sulla scheda: scossa molto forte e falsi spaventi, cerchi e alone, carezze nel sonno, salti dei pallini, nascita, tolleranza del ritmo e ascolto dei due suoni. Il costo dell’alone sul CoreS3 non è misurato. Unisono, Gioco e Malato non rimisurati.

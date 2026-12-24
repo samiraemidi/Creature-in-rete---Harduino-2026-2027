@@ -66,7 +66,11 @@ uint16_t* panelFrame(uint32_t now){
 }
 [[clang::export_name("tap_beat")]]
 void tapBeat(){simulation().gesture(lab::lightShake);}
-void gesture(int e){if(e==lab::invite)session.invite(simulation().now);else simulation().gesture(e);}
+void gesture(int e){
+  if(e==lab::invite)session.invite(simulation().now);
+  else if(e>=10)simulation().playAmbient(e-10); // 10 respiro interrotto, 11 vetro
+  else simulation().gesture(e);
+}
 [[clang::export_name("contact_at")]]
 void contactAt(int x,int y){
     auto &creature=simulation();

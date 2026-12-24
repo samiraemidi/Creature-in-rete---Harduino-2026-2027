@@ -26,7 +26,7 @@ struct Record {
     // In una sessione radio si salva lo stato sospeso: un uovo resta uovo, Morto resta Morto.
     if(c.core.sospesa()){st=c.core.statoSospeso();age=c.core.etaSospesa();}
     if(st==State::GiocoFisico||st==State::Storm||st==State::Unisono){
-      st=c.food<=20?State::Malato:c.mood<20?State::Annoiato:State::Sveglio;age=0;
+      st=c.food<=creature_lab::sickFood?State::Malato:c.mood<20?State::Annoiato:State::Sveglio;age=0;
     }
     state=uint32_t(st);taps=c.core.cracks();calm=c.core.soothed();
     if(st==State::Nascita)age=c.now-c.core.lastCrack()-c.core.sospesaDa(c.now);

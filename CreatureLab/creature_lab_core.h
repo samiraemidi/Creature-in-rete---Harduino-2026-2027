@@ -15,11 +15,14 @@ enum class Visual : uint8_t {
 constexpr uint32_t illnessDurationMs=3600000;
 
 constexpr int hatchTouches=3;
+// Nasce al 20% della quantità: 20 punti, 60 pallini. La soglia di Malato sta più in basso,
+// così ha circa 10 minuti per mangiare prima di ammalarsi. Prima erano 80 e 20.
+constexpr int birthFood=20, sickFood=10;
 
 struct Input {
     int energia = 100;
     int umore = 60;
-    int nutrimento = 80;
+    int nutrimento = birthFood;
     bool pastoCompleto=false, mangia=false;
     bool ritmoCompletato = false;
     bool ritmoScaduto = false;
@@ -29,8 +32,8 @@ struct Input {
     bool premuto = false;    // Livello
     bool soffio = false;
     float soffioMs = 0;
-    bool sleepFright=false;
-    bool shaken=false, eggTap = false, carezza=false, wake=false, tired=false;
+    bool shaken=false; // Scossa forte: da Morto fa tornare l'uovo
+    bool eggTap = false, carezza=false, wake=false, tired=false;
     static constexpr uint32_t stormMs = 16000;
     static constexpr uint32_t durataIncontroLocale=8000;
     uint32_t incontroMs = durataIncontroLocale;
@@ -149,9 +152,9 @@ public:
         }
 
         if (state_ == State::Nessuno || state_ == State::Nascita) {
-            if((in.eggTap||in.shaken) && cracks_<hatchTouches){
+            if(in.eggTap && cracks_<hatchTouches){ // Solo i tocchi fanno nascere
                 if(!cracks_)enter(State::Nascita,now);
-                cracks_=in.shaken?hatchTouches:cracks_+1; crackAt_=now;
+                ++cracks_; crackAt_=now;
             }
             if(cracks_==hatchTouches && now-crackAt_>=hatchMs){
                 birthAt_=now;
@@ -177,7 +180,7 @@ public:
         if(state_==State::Storm && in.scossaForte){
             saveHealthy(now); enter(State::Spaventato,now); return effects;
         }
-        if(in.nutrimento<=20 && state_!=State::Malato && state_!=State::Storm){
+        if(in.nutrimento<=sickFood && state_!=State::Malato && state_!=State::Storm){
             enter(State::Malato,now);
             return effects;
         }
@@ -212,7 +215,7 @@ public:
             if (!in.trattieniStorm&&age >= in.stormMs) enter(State::Sveglio, now);
             break;
         case State::Dorme:
-            if(in.sleepFright){ignoreCover_=in.coperto; enter(State::Spaventato,now);}
+            if(in.scossaForte){ignoreCover_=in.coperto; enter(State::Spaventato,now);}
             else if (in.wake||(in.energia>=100&&age>=10000)){
                 ignoreCover_=in.coperto; enter(State::Sveglio, now);
             }
@@ -224,7 +227,7 @@ public:
             }
             break;
         case State::Malato:
-            if(in.pastoCompleto && in.nutrimento>20){
+            if(in.pastoCompleto && in.nutrimento>sickFood){
                 enter(State::Sveglio,now);
             }
             break;

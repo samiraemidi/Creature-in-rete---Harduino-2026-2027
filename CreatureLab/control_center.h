@@ -152,7 +152,7 @@ struct ControlCenter {
       float &v=id==0?c.food:id==1?c.energy:id==2?c.mood:c.social;
       c.changeNeed(id,v,commitRow>=0?commitValue-int(v):delta,Creature::manual);
       commitRow=-1;
-      if(!id&&c.food>20&&c.core.state()==creature_lab::State::Malato){
+      if(!id&&c.food>creature_lab::sickFood&&c.core.state()==creature_lab::State::Malato){
         c.input.forzaStato=true;
         c.input.statoForzato=creature_lab::State::Sveglio;
       }

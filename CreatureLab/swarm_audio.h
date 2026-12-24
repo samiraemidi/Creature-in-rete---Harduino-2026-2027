@@ -261,6 +261,74 @@ struct SwarmAudio {
     const float body=larynx*(.72f+.28f*folds)+.33f*(2*larynx*larynx-1);
     return .145f*hunger*env*env*body;
   }
+  // PAESAGGIO SONORO: due suoni rari, con brevi buchi di silenzio diversi ogni volta.
+  // Sintetizzati campione per campione, senza buffer.
+  // respiro: tre parziali lievemente stonate. vetro: quattro sinusoidi che ondeggiano piano.
+  enum Ambient { respiro, vetro };
+  static constexpr int ambientKinds=2, ambientYield=rate*6/100;
+  // Sempre sotto la voce della creatura, che nel sonno e nella noia è già bassa.
+  static float ambientGain(creature_lab::State s){
+    return s==creature_lab::State::Dorme?.022f:s==creature_lab::State::Annoiato?.014f:.050f;
+  }
+  struct Score {int length,in,out,holes,edge,from,span,shortest,extra;};
+  static const Score &score(int kind){
+    static constexpr Score scores[ambientKinds]={
+      {rate*45/10,rate*16/10,rate*18/10, 9,50,rate,rate*26/10,rate*15/1000,rate*55/1000},
+      {rate*55/10,rate*18/10,rate*22/10,10,60,rate*13/10,rate*29/10,rate*10/1000,rate*30/1000}};
+    return scores[kind];
+  }
+  int ambientKind=respiro,ambientLeft=0,ambientQuiet=0; // ambientQuiet>0: si sta ritirando
+  int holeAt[10]{},holeFor[10]{};
+  float ambientPhase[8]{};
+  unsigned ambients=0;
+  // Un gesto, un urto, una risposta o il pasto hanno la precedenza.
+  bool busy() const {return chewing||callLeft||cryLeft||replyLeft||feedback.left||previous.left||fragmentLeft;}
+  void startAmbient(int kind,uint32_t seed){
+    if(!seed)seed=1;
+    const auto next=[&seed]{seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed;};
+    const Score &s=score(kind);
+    for(int k=0;k<s.holes;++k){
+      holeAt[k]=s.from+int(next()%uint32_t(s.span+1));
+      holeFor[k]=s.shortest+int(next()%uint32_t(s.extra+1));
+    }
+    for(auto &p:ambientPhase)p=0;
+    // Le ondulazioni del vetro partono sfasate di un radiante l'una dall'altra.
+    if(kind==vetro)for(int k=0;k<4;++k)ambientPhase[4+k]=k/creature_lab::detail::Tau;
+    ambientKind=kind;ambientQuiet=0;ambientLeft=s.length;++ambients;
+  }
+  void yieldAmbient(){if(ambientLeft&&!ambientQuiet)ambientQuiet=ambientYield;}
+  float ambient(){
+    if(!ambientLeft)return 0;
+    using creature_lab::detail::wave;
+    using creature_lab::detail::Tau;
+    const Score &s=score(ambientKind);
+    const int age=s.length-ambientLeft--;
+    float tone=0;
+    if(ambientKind==respiro){
+      const float hz=440*(1+.004f*oscillator(ambientPhase[3],.3f));
+      tone=(oscillator(ambientPhase[0],hz)+.6f*oscillator(ambientPhase[1],1.503f*hz)
+            +.35f*oscillator(ambientPhase[2],2.01f*hz))/1.95f;
+    }else{
+      static constexpr float hz[]={880,884,1322,1760},level[]={.6f,.6f,.35f,.18f},slow[]={.7f,.5f,.9f,1.3f};
+      for(int k=0;k<4;++k)
+        tone+=level[k]*oscillator(ambientPhase[k],hz[k])*(.6f+.4f*oscillator(ambientPhase[4+k],slow[k]));
+      tone/=1.73f;
+    }
+    float env=1;
+    if(age<s.in){const float a=wave(Tau*.25f*age/s.in);env=a*a;}
+    else if(ambientLeft<s.out){const float a=wave(Tau*.25f*ambientLeft/s.out);env=a*a;}
+    for(int k=0;k<s.holes;++k){
+      const int in=age-holeAt[k],out=holeAt[k]+holeFor[k]-age;
+      if(in<=0||out<=0)continue;
+      const int edge=in<out?in:out;
+      env*=edge>=s.edge?0:1-float(edge)/s.edge;
+    }
+    if(ambientQuiet){
+      env*=float(ambientQuiet)/ambientYield;
+      if(!--ambientQuiet)ambientLeft=0;
+    }
+    return env*tone;
+  }
   void render(int16_t *out,creature_lab::State state,bool muted){
     using creature_lab::State;
 
@@ -289,6 +357,7 @@ struct SwarmAudio {
     const float step=playback[int(state)];
     const bool alive=state!=State::Morto&&state!=State::Nessuno&&state!=State::Nascita;
     const bool resting=state==State::Dorme;
+    const float quiet=ambientGain(state);
     const float follow=.095f; // circa 230 ms a 22050 Hz
     level.food+=follow*(goal.food-level.food);
     level.energy+=follow*(goal.energy-level.energy);
@@ -366,6 +435,7 @@ struct SwarmAudio {
                +mouth+cry()+response()+utterance*(.59f+.41f*distanceGain);
       if(resting)mix=source+.06f*detail;
       else mix+=hungerVoice(hunger)*(chewing?.12f:1.f)*(animated?.32f:1.f);
+      if(ambientLeft)mix+=quiet*ambient();
       low+=.057f*(mix-low); // passa-alto a circa 200 Hz, prima della conversione mono PCM16
       out[i]=muted?0:int16_t(32767*clamp(mix-low,-.98f,.98f));
     }

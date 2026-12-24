@@ -36,5 +36,5 @@ int main(){
   gesture(72,42,72);
   gesture(160,105,160);
   assert(!panel.open&&panel.resetStorage);
-  assert(!c.hasHatched()&&c.rewardDots==0&&c.food==80);
+  assert(!c.hasHatched()&&c.rewardDots==0&&c.food==creature_lab::birthFood);
 }

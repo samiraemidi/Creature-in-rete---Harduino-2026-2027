@@ -142,7 +142,7 @@ footer{margin-top:8px;font-size:11px}
   <label>Intensità sonora <output id="blow-sound-value">0.34</output><input id="blow-sound" type="range" min="0" max="1" value=".34" step=".01"></label>
   <output id="blow-reading" class="muted"></output>
   <details><summary>Taratura del soffio</summary><div class="controls" id="blow-settings"></div></details>
-</div><p id="msg" role="status">Tocca tre volte l’uovo oppure scuotilo una volta.</p></div><div class="panel monitor" aria-labelledby="monitor-title">
+</div><p id="msg" role="status">Tocca tre volte l’uovo per farlo nascere.</p></div><div class="panel monitor" aria-labelledby="monitor-title">
   <h2 id="monitor-title">Macchina a stati</h2>
   <p class="monitor-status" id="monitor-state" role="status">Avvio della simulazione…</p>
   <div class="monitor-tools"><small>Pallino verde: stato live. Clicca il pallino bianco per provare la nascita.</small><button id="return-live" hidden>Torna al live</button></div>
@@ -180,13 +180,13 @@ footer{margin-top:8px;font-size:11px}
           <li>La voce si fa più scura con umore basso e più instabile con poca energia. La socialità aumenta l’eco. Sotto 50 di nutrimento si sente un brontolio intermittente che si attenua durante il pasto.</li>
           <li>Umore −1 ogni 20 secondi, sospeso durante il sonno, il gioco e Storm. Da 50 il volo rallenta e le scie sfumano. Sotto 20 entra in Annoiato senza scie. A zero si ferma. Tocca il pallino colorato per giocare anche da Annoiato.</li>
           <li>Da 100 di energia un gruppo si posa ogni 60 s. Sotto 30 lo sciame dorme. Guadagna 1 energia ogni 10 s di sonno e si sveglia a 100. Tocca per svegliarlo prima. Dopo 16 s di Storm lo sciame torna Sveglio. Un tap breve durante Storm lo spaventa. Una pressione di 2,5 s richiama i pallini e invita un altro dispositivo. Puoi sollevare il dito: se arriva una risposta entro 5 s inizia Unisono; altrimenti Storm prosegue fino al suo termine.</li>
-          <li>Alla nascita 80 punti e 240 pallini. Nutrimento −1 al minuto fuori dal sonno e dai pasti. In Sveglio, Annoiato e Malato tieni il dito fermo per guadagnare un punto al secondo fino a 100 (300 pallini). Ogni vittoria dà 10 di umore e costa 20 di energia e 10 di nutrimento. Socialità +8 in Unisono, −1 ogni 4 giorni di simulazione.</li>
-          <li>Un tap fa arretrare lo sciame per un istante. Tre tap distanti al massimo 800 ms tra loro o una scossa forte lo spaventano. Rimane in fondo e trema. Ogni carezza lo avvicina. Alla terza torna Sveglio. Nel sonno una forte inclinazione mantenuta per 220 ms lo spaventa. Nel gioco le scosse battono il ritmo e tre tap fuori tempo consecutivi lo spaventano.</li>
-          <li>Con nutrimento ≤20 entra in Malato. A ogni urto si perde un punto di nutrimento. L’ultimo resta fino al limite di un’ora. Tieni il dito fermo fino a 21 per curarlo. Dopo un’ora di malattia continua lo sciame muore. Una scossa dopo la morte riavvia la nascita.</li>
-          <li>Una carezza richiede uno spostamento di oltre 40 pixel complessivi sui due assi e un contatto di almeno 270 ms. Viene riconosciuta al rilascio, sia nella preview sia sul CoreS3. Il pulsante Carezza simula il gesto completo. Una carezza circolare vale anche tornando al punto di partenza. Un dito fermo attira i pallini nel primo secondo.</li>
-          <li>Il primo ritmo è regolare (1,08 s). Dopo ogni vittoria cambia, fino ad alternare colpi lunghi e brevi. La tolleranza iniziale è ±240 ms, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. La vittoria colora fino a 5 pallini del colore giocato (massimo 300 individui).</li>
+          <li>Alla nascita 20 punti e 60 pallini, il 20% della quantità. Nutrimento −1 al minuto fuori dal sonno e dai pasti. In Sveglio, Annoiato e Malato tieni il dito fermo per guadagnare un punto al secondo fino a 100 (300 pallini). Ogni pallino nuovo salta ad arco e torna a mangiare. A 100 non mangia più. Ogni vittoria dà 10 di umore e costa 20 di energia e 10 di nutrimento. Socialità +8 in Unisono, −1 ogni 4 giorni di simulazione.</li>
+          <li>Un tap fa arretrare lo sciame per un istante. Tre tap distanti al massimo 800 ms tra loro o una scossa molto forte lo spaventano: tre picchi oltre 3 g in un secondo. Rimane in fondo e trema. Ogni carezza lo avvicina. Alla terza torna Sveglio. Nel sonno passarlo di mano, inclinarlo o appoggiarlo non lo spaventa, solo la stessa scossa molto forte. Nel gioco le scosse battono il ritmo e tre tap fuori tempo consecutivi lo spaventano.</li>
+          <li>Con nutrimento ≤10 entra in Malato. A ogni urto si perde un punto di nutrimento. L’ultimo resta fino al limite di un’ora. Tieni il dito fermo fino a 11 per curarlo. Dopo un’ora di malattia continua lo sciame muore. Una scossa molto forte dopo la morte riavvia la nascita.</li>
+          <li>Una carezza richiede uno spostamento di oltre 40 pixel complessivi sui due assi e un contatto di almeno 270 ms. Viene riconosciuta al rilascio, sia nella preview sia sul CoreS3. Il pulsante Carezza simula il gesto completo. Anche girare il dito in cerchio è una carezza: lo sciame insegue il cerchio e a ogni giro si allarga un alone caldo. Le carezze danno +1 di umore, al massimo ogni 2 s. Nel sonno la ricarica è quattro volte più veloce e non lo svegliano. Un dito fermo attira i pallini nel primo secondo.</li>
+          <li>Il primo ritmo è regolare (1,08 s). Dopo ogni vittoria cambia, fino ad alternare colpi lunghi e brevi. La tolleranza iniziale è ±320 ms, in anticipo o in ritardo, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. La vittoria colora fino a 5 pallini del colore giocato (massimo 300 individui).</li>
           <li>A ogni nascita il conteggio dei colori riparte da zero. Il gioco cambia il colore dei pallini. Per aumentarne il numero tieni il dito fermo da Sveglio. La copertura fisica richiede 0,9 s di prossimità. Togliendo la mano il sonno continua. In Storm il colore del turno domina la nube insieme ai colori già acquisiti e rientra dal secondo 13 al 16. In Unisono tre masse pulsano ogni due battiti a 90 bpm; dopo un incontro servono 4 minuti per proporne un altro, mai per accettarlo. Il tocco breve attiva o silenzia il suono, il dito fermo per 2 s fa uscire solo questa creatura.</li>
-          <li>Alla nascita e dopo la rinascita, tocca tre volte l’uovo oppure scuotilo una volta. Lo sciame ricopre e mangia i granuli caduti sul bordo inferiore e diventa Sveglio. In Morto scuoti una volta per far tornare l’uovo. L’invito esterno è simulato. È accettato da qualsiasi stato, senza soglie. Unisono dura al massimo 60 s con i bisogni sospesi, poi riprende lo stato precedente. Per 10 s dopo l’uscita i nuovi inviti sono ignorati.</li>
+          <li>Alla nascita e dopo la rinascita, tocca tre volte l’uovo. Scuoterlo non lo fa nascere. Lo sciame ricopre e mangia i granuli caduti sul bordo inferiore e diventa Sveglio. In Morto scuoti con forza per far tornare l’uovo. L’invito esterno è simulato. È accettato da qualsiasi stato, senza soglie. Unisono dura al massimo 60 s con i bisogni sospesi, poi riprende lo stato precedente. Per 10 s dopo l’uscita i nuovi inviti sono ignorati.</li>
         </ul>
       </details>
     </div>
@@ -352,7 +352,7 @@ footer{margin-top:8px;font-size:11px}
         if(row.textContent!==label)row.textContent=label;
       });
       const running=live&&(inspectedState===null||isPractice(inspectedState))&&!([3,7,9,10].includes(state));
-      write('food-countdown',live&&engine.get(77)>=0?(food>=100?'Sazio · 300 pallini':(state===6?'Cura · '+(21-food)+' punti mancanti':'Pasto al dito')+' · +1 fra '+((1000-engine.get(77))/1000).toFixed(1)+' s'):running?(state===6&&food===1?1:state===2?3*Math.round(2048*food/100):state===8?Math.min(2048,24*food):3*food)+' pallini · prossimo consumo fra '+Math.ceil((60000-engine.get(70))/1000)+' s':'Consumo di nutrimento sospeso');
+      write('food-countdown',live&&food>=100?'Sazio · 300 pallini · non mangia':live&&engine.get(77)>=0?((state===6?'Cura · '+(11-food)+' punti mancanti':'Pasto al dito')+' · +1 fra '+((1000-engine.get(77))/1000).toFixed(1)+' s'):running?(state===6&&food===1?1:state===2?3*Math.round(2048*food/100):state===8?Math.min(2048,24*food):3*food)+' pallini · prossimo consumo fra '+Math.ceil((60000-engine.get(70))/1000)+' s':'Consumo di nutrimento sospeso');
       const scale = find('mood-scale');
       if (scale.getAttribute('aria-valuenow') !== String(mood)) {
         scale.setAttribute('aria-valuenow', mood);
@@ -585,7 +585,7 @@ footer{margin-top:8px;font-size:11px}
       render();
     }
     returnLive.onclick = () => inspect(null);
-    const gestures = ['Carezza', 'Scossa forte', 'Nutrire', 'Coprire', 'Voce vicina', 'Sveglia lo sciame', 'Gioco · avvia il cuore', 'Invito a Unisono simulato', 'Scossa leggera · batti il ritmo', 'Contatto'];
+    const gestures = ['Carezza', 'Scossa forte', 'Nutrire', 'Coprire', 'Voce vicina', 'Sveglia lo sciame', 'Gioco · avvia il cuore', 'Invito a Unisono simulato', 'Scossa leggera · batti il ritmo', 'Contatto', 'Suono · respiro interrotto', 'Suono · vetro'];
     function fire(i) {
       if(view.value!=='live')return;
       if(isPractice(inspectedState)){
@@ -694,7 +694,7 @@ footer{margin-top:8px;font-size:11px}
         ? ' · Tocchi sulla bolla '+displayed.get(21)+'/'+displayed.get(51) : '';
       write('core-status',status+eggStatus);
       const st=displayed.core_state(), remaining=ms=>Math.ceil(ms/1000)+' s';
-      const expected=['Tocca il pallino colorato più grande per giocare','Segui il cuore con un tap o una scossa leggera','Tap breve per spaventare · tieni premuto 2,5 s per invitare in Unisono','Tocca per svegliare','Invita lo sciame al gioco','Accarezza per richiamare un gruppo','Tieni il dito fermo fino a 21 pallini','Scuoti per far tornare l’uovo','Tocca per il suono · tieni fermo 2 s per uscire','Tocca la bolla','Tocca tre volte o scuoti una volta per la schiusa'];
+      const expected=['Tocca il pallino colorato più grande per giocare','Segui il cuore con un tap o una scossa leggera','Tap breve per spaventare · tieni premuto 2,5 s per invitare in Unisono','Tocca per svegliare · accarezza per ricaricare prima','Invita lo sciame al gioco','Accarezza per richiamare un gruppo','Tieni il dito fermo fino a 11 di nutrimento','Scuoti con forza per far tornare l’uovo','Tocca per il suono · tieni fermo 2 s per uscire','Tocca la bolla','Tocca tre volte per la schiusa'];
       const signals=[expected[st],'Ultimo gesto: '+(gestures[displayed.get(59)]||'nessuno')];
       if(st===0||st===4)signals.push('Invito '+['arancione','giallo','verde','azzurro','rosa','viola'][displayed.get(72)],'Tap '+displayed.get(56)+'/3 · massimo 800 ms tra i tocchi · arretramento '+Math.round(100*displayed.get(78))+'%');
       if(st===2&&displayed.get(81))signals.push('In attesa di risposta · usa Invito a Unisono simulato per rispondere');
@@ -703,7 +703,7 @@ footer{margin-top:8px;font-size:11px}
       if(st===1)signals.push('Tap fuori tempo consecutivi '+displayed.get(74)+'/3');
       if(st===0&&displayed.get(76)>.03)signals.push('Curiosità al dito '+Math.round(100*displayed.get(76))+'%');
       if(st===5)signals.push('Arretramento '+Math.round(100*displayed.get(78))+'%','Gruppi in recupero '+displayed.get(53)+'/'+displayed.get(54));
-      if(st===6)signals.push('Avvicinamento '+Math.round(100*displayed.get(76))+'%','Per guarire mancano '+Math.max(0,21-displayed.get(0))+' punti','Tempo residuo '+Math.ceil(displayed.get(79)/60000)+' min');
+      if(st===6)signals.push('Avvicinamento '+Math.round(100*displayed.get(76))+'%','Per guarire mancano '+Math.max(0,11-displayed.get(0))+' punti','Tempo residuo '+Math.ceil(displayed.get(79)/60000)+' min');
       if(st===8)signals.push(displayed.get(39)?'Suono silenziato':'Suono attivo');
       if([0,4,5,6,8].includes(st)&&displayed.get(2)>0)signals.push('Umore −1 fra '+remaining(displayed.get(92)-displayed.get(58)));
       if([0,1,2,3,4].includes(st))signals.push('Prossimo punto energia fra '+remaining((st===3?10000:60000)-displayed.get(57)));
