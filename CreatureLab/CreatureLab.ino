@@ -423,6 +423,7 @@ static void printHelp(){
   Serial.println("[CMD] VIDEO: d diagnostica | f fotogramma confronto | l live | b cronometra il disegno");
   Serial.println("[CMD] SENSI: s IMU on/off | c calibra | o copertura | r scossa ritmica");
   Serial.println("[CMD] respiro | vetro = prova i suoni del paesaggio (di solito uno a caso ogni 2-5 minuti)");
+  Serial.println("[CMD] fusa = mostra per 6 s la risposta alle carezze, senza toccare lo schermo");
   Serial.println("[CMD] GIOCO: g gioco | u invito Unisono | t variante Storm | e energia 75/85 | n nutrimento 0");
 }
 
@@ -536,6 +537,11 @@ static void runLine(char *line){
     bool started;
     {AudioLock lock;started=creature.playAmbient(*clean=='r'?lab::SwarmAudio::respiro:lab::SwarmAudio::vetro);}
     if(!started)Serial.printf("[AUDIO] suono non avviato: stato %s o altro suono in corso\n",stateName(creature.core.state()));
+    return;
+  }
+  if(!strcmp(clean,"fusa")){
+    if(creature.showPurr())Serial.println("[CMD] fusa per 6 s, i bisogni non cambiano");
+    else Serial.printf("[CMD] fusa non mostrate: stato %s\n",stateName(creature.core.state()));
     return;
   }
   if(strcmp(clean,"stato")==0||strcmp(clean,"stati")==0){listStates();return;}

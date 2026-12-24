@@ -141,7 +141,7 @@ In preview usa Gravità X e Gravità Y. Inclinazione e rotazione spostano il pun
 
 ## Carezze
 
-Scorrere il dito, anche in cerchio, è una carezza: +1 di umore, al massimo ogni 2 s. Dopo il primo giro lo sciame insegue il cerchio disegnato dal dito e a ogni giro si allarga un alone caldo. Nel sonno la carezza non sveglia e la ricarica passa da +1 ogni 10 s a +1 ogni 2,5 s, con un alone più lento e fioco. Un tocco breve sveglia al rilascio. L’alone è provvisorio: si cambia riscrivendo solo `paintCaress` in `creature.h`.
+Scorrere il dito, anche in cerchio, è una carezza: +1 di umore, al massimo ogni 2 s. Lo sciame risponde facendo le **fusa**: si stringe un poco, vibra piano e onde morbide lo attraversano. Dopo il primo giro insegue anche il cerchio disegnato dal dito. Nel sonno la carezza non sveglia e la ricarica passa da +1 ogni 10 s a +1 ogni 2,5 s, con fusa più lente e leggere. Un tocco breve sveglia al rilascio. I valori delle fusa (stringimento, ampiezza, velocità delle onde) sono `purrAwake` e `purrAsleep` in `creature.h`. Dal Monitor seriale `fusa` le mostra per 6 secondi senza cambiare i bisogni.
 
 ## Paesaggio sonoro
 

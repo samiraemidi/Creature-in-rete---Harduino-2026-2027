@@ -600,44 +600,62 @@ struct Creature {
   uint32_t strokedAt=0,moodStrokeAt=0;
   float circleAmount=0,circleX=0,circleY=0,circleRadius=0,circleAngle=0,circleWay=1;
   bool soothing() const {return strokeSeen&&now-strokedAt<strokeHoldMs;}
-  // ---- RISPOSTA VISIVA ALLA CAREZZA (provvisoria, la sceglie Claudia) ----
-  // Per cambiarla basta riscrivere paintCaress. strokeGlow() la fa partire a ogni giro
-  // e a ogni carezza semplice, con il punto e il momento.
-  struct Glow {int16_t x,y;uint32_t at;bool asleep,on;};
-  Glow glows[2]{};
-  static uint32_t glowMs(bool asleep){return asleep?2600:1050;}
-  void strokeGlow(int x,int y){
-    const bool asleep=core.state()==creature_lab::State::Dorme;
-    for(auto &g:glows)if(!g.on||now-g.at>=glowMs(g.asleep)){g={int16_t(x),int16_t(y),now,asleep,true};return;}
+  // ---- RISPOSTA VISIVA ALLA CAREZZA: LE FUSA (scelta di Claudia) ----
+  // Lo sciame si stringe, vibra piano e onde morbide partono dal suo centro.
+  // Tutti i valori da regolare sono qui: prima riga da sveglia, seconda nel sonno.
+  struct PurrSettings {
+    float squeeze;    // quanto si stringe verso il centro (.16 = 16%)
+    float swell;      // ampiezza delle onde, in pixel
+    float buzz;       // ampiezza della vibrazione, in pixel
+    float waveHz;     // onde al secondo
+    float buzzHz;     // vibrazioni al secondo
+    float waveLength; // distanza fra due onde, in pixel
+    float glow;       // quanta luce porta la cresta dell'onda
+  };
+  static constexpr PurrSettings purrAwake {.16f,2.f,1.f,.8f,3.6f,84,.45f};
+  static constexpr PurrSettings purrAsleep{.07f,1.4f,.6f,.35f,1.8f,110,.30f};
+  static constexpr float purrInMs=260, purrOutMs=520; // entrata e uscita graduali
+  float purr=0,purrWave=0,purrBuzz=0;
+  uint32_t purrShowUntil=0;
+  bool purrShown=false;
+  const PurrSettings& purring() const {return core.state()==creature_lab::State::Dorme?purrAsleep:purrAwake;}
+  // Le mostra senza carezza: non tocca umore, energia né sonno.
+  bool showPurr(uint32_t ms=6000){
+    if(!freeFlight(core.state())&&core.state()!=creature_lab::State::Dorme)return false;
+    purrShown=true;purrShowUntil=now+ms;return true;
   }
-  void paintCaress(uint16_t* out) const {
-    for(const auto &g:glows){
-      const uint32_t life=glowMs(g.asleep),age=now-g.at;
-      if(!g.on||age>=life)continue;
-      const float u=float(age)/life;
-      const float reach=(g.asleep?16:20)+(g.asleep?34:46)*fireflies::ease(u);
-      const float thick=9+13*u;
-      const float power=(g.asleep?.28f:.45f)*fireflies::ease(u*7)*(1-u)*(1-u);
-      const int outer=int(reach+thick),outer2=outer*outer;
-      const float inner=reach-thick,inner2=inner>0?inner*inner:-1;
-      // Profilo sul quadrato della distanza: nessuna radice nel ciclo dei pixel.
-      const float mid=.5f*(outer2+(inner>0?inner2:0)),half=.5f*(outer2-(inner>0?inner2:0));
-      for(int dy=-outer;dy<=outer;++dy){
-        const int y=g.y+dy;
-        if(y<0||y>=height)continue;
-        for(int dx=-outer;dx<=outer;++dx){
-          const int d=dx*dx+dy*dy,x=g.x+dx;
-          if(d>=outer2||d<=inner2||x<0||x>=width)continue;
-          const float e=(d-mid)/half;
-          const int level=int(power*(1-e*e)*256);
-          if(level<=0)continue;
-          auto &pixel=out[y*width+x];
-          // Arancio caldo sommato alla luce già presente.
-          const int r=(pixel>>11)+((31*level+128)>>8),gr=((pixel>>5)&63)+((34*level+128)>>8),b=(pixel&31)+((8*level+128)>>8);
-          pixel=uint16_t(((r>31?31:r)<<11)|((gr>63?63:gr)<<5)|(b>31?31:b));
-        }
-      }
-    }
+  void updatePurr(uint32_t dt,creature_lab::State state){
+    if(purrShown&&int32_t(now-purrShowUntil)>=0)purrShown=false;
+    const bool calming=finishingCalm&&now-transitionAt<4000; // prima finisce di calmarsi
+    const bool on=(freeFlight(state)&&!calming||state==creature_lab::State::Dorme)&&(soothing()||purrShown);
+    purr+=((on?1.f:0.f)-purr)*smoothing(dt,on?purrInMs:purrOutMs);
+    if(!on&&purr<.004f)purr=0;
+    const auto &k=purring();
+    purrWave+=k.waveHz*dt*.001f;purrWave-=int(purrWave);
+    purrBuzz+=k.buzzHz*dt*.001f;purrBuzz-=int(purrBuzz);
+  }
+  // Sposta un pallino già in posizione. amount vale 0 per chi non partecipa.
+  void applyPurr(float &px,float &py,float &strength,float amount) const {
+    using namespace fireflies;
+    const auto &k=purring();
+    const bool asleep=core.state()==creature_lab::State::Dorme;
+    amount*=ease(purr);
+    // Il centro è quello dello sciame, o del cerchio che il dito sta disegnando.
+    const float cx=asleep?centerX+roll:centerX+swayX+(circleX-centerX-swayX)*circleAmount;
+    const float cy=asleep?py:centerY+swayY+(circleY-centerY-swayY)*circleAmount;
+    const float dx=px-cx,dy=py-cy,distance=__builtin_sqrtf(dx*dx+dy*dy);
+    // L'onda parte dal centro. Nel cerchio lo attraversa di lato, se no l'anello lampeggerebbe tutto insieme.
+    const float along=asleep?distance:distance+(.7f*(dx+dy)-distance)*circleAmount;
+    const float turn=along/k.waveLength-purrWave+9; // sempre positivo
+    const float crest=wave(Tau*(turn-int(turn)));
+    const float tremble=k.buzz*wave(Tau*purrBuzz)*(.6f+.4f*crest);
+    const float reach=distance>1?1/distance:0;
+    // Nel cerchio si stringe meno, così resta vicino al dito.
+    const float squeeze=k.squeeze*(1-.6f*circleAmount);
+    px+=amount*(-squeeze*dx+k.swell*crest*dx*reach-tremble*dy*reach);
+    if(asleep)py-=amount*(k.swell*(.5f+.5f*crest)+tremble); // resta a terra, l'onda la solleva appena
+    else py+=amount*(-squeeze*dy+k.swell*crest*dy*reach+tremble*dx*reach);
+    strength=clamp(strength*(1+k.glow*crest*amount),0,1);
   }
   // ---- fine della risposta visiva ----
   // Il pallino appena nato dal cibo salta ad arco dal bordo del pasto e ci ricade,
@@ -842,7 +860,7 @@ struct Creature {
       const auto st=core.state();
       if(freeFlight(st)||st==creature_lab::State::Dorme){
         if(pathLength>=24&&distance>=10){strokedAt=now;strokeSeen=true;}
-        if(circle.follow(x,y)){strokeQueued=true;strokeGlow(int(circle.centerX),int(circle.centerY));}
+        if(circle.follow(x,y))strokeQueued=true;
       }
     }
     fingerX=x;fingerY=y;
@@ -861,7 +879,6 @@ struct Creature {
     }
     if(dragDistance>40||(pathLength>=48&&dragDistance>=10)){
       if(duration>=270){
-        if(!circle.turns&&(freeFlight(core.state())||core.state()==creature_lab::State::Dorme))strokeGlow(fingerX,fingerY);
         gesture(caress);
       }
     }else if(asleepTouch){
@@ -953,6 +970,7 @@ struct Creature {
       rollAxis(rollY,velocityY,tiltY,seconds,110);
     }
     followCircle(dt,previous);
+    updatePurr(dt,previous);
     if(pokes&&now-previousTap>tapGapMs)pokes=0;
     if(panic&&previous==State::GiocoFisico&&now-panicAt>=panicMs)input.scossaForte=true;
     if(input.scossaForte&&previous!=State::Unisono){shakeAt=now;shakeActive=true;rhythm.stop();}
@@ -1194,7 +1212,7 @@ struct Creature {
     const auto frame=core.frame(now,int(clamp(food,0,100)+.5f));
     const uint32_t pause=state==creature_lab::State::Malato?collisionPauseMs:0;
     draw(out,state,frame.visual,frame.elapsedMs>=pause?frame.elapsedMs-pause:0,true);
-    if(state!=creature_lab::State::Morto){paintStroke(out);paintCaress(out);}
+    if(state!=creature_lab::State::Morto)paintStroke(out);
   }
 
   void renderFrame(uint16_t* out,uint32_t elapsed,creature_lab::State state,bool,bool) const {
@@ -1587,6 +1605,7 @@ struct Creature {
             px+=(softWall(circleX+r*wave(a+Tau/4),3,width-4)-px)*follow;
             py+=(softWall(circleY+r*wave(a),3,height-4)-py)*follow;
           }
+          if(live&&purr>0&&(freeFlight(state)||sleeping))applyPurr(px,py,strength,sleeping?1:(1-restAmount(i))*(1-approach));
           const float leap=live&&!tail&&i>=count-3&&(freeFlight(state)||sickState)?hopPhase(count-1-i):-1;
           if(leap>=0){
             const float seat=i*2.39996f+now*.001f*(.45f+.35f*unit(i,8)), table=29+17*unit(i,6);

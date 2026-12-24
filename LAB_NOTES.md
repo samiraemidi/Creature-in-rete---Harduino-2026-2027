@@ -369,7 +369,7 @@ Richieste di Claudia del 24 dicembre. I valori numerici sono proposte da provare
 - **Fuori programma.** Le tre scosse leggere in Sveglio non arrivano più dall’accelerometro. Restano il comando `r` e la preview. Anche l’accento acuto in Unisono e il ritorno dell’uovo da Morto richiedono la scossa molto forte.
 - **Peso.** Molla smorzata in volo, attrito e rimbalzo a terra, rimbalzo morbido sulle pareti.
 - **Tocco nel sonno.** Sveglia al rilascio, altrimenti ogni carezza la sveglierebbe.
-- **Alone delle carezze.** Provvisorio, tutto in `paintCaress`.
+- **Alone delle carezze.** Provvisorio, sostituito dalle fusa (vedi sotto).
 - **Suoni.** Respiro interrotto e vetro scelti da Claudia fra le proposte, con un solo timer di 2–5 minuti. Sul computer restano da 4 a 10 dB sotto la voce.
 
 Test nuovi `tests/gestures.cpp` e `tests/ambient.cpp`, riscritto `tests/sleep_pose.cpp`, aggiornati `birth_warning` e `lost_colors`. Tutti gli otto test superati sul computer.
@@ -385,4 +385,19 @@ Sul CoreS3 68:EE:8F:D8:2B:68, con nutrimento 77–79: partita ripresa dalla micr
 
 Memoria globale 79%, memoria interna libera 21 KB, minimo 16 KB, come prima.
 
-Da provare a mano sulla scheda: scossa molto forte e falsi spaventi, cerchi e alone, carezze nel sonno, salti dei pallini, nascita, tolleranza del ritmo e ascolto dei due suoni. Il costo dell’alone sul CoreS3 non è misurato. Unisono, Gioco e Malato non rimisurati.
+Da provare a mano sulla scheda: scossa molto forte e falsi spaventi, cerchi e alone, carezze nel sonno, salti dei pallini, nascita, tolleranza del ritmo e ascolto dei due suoni. Unisono, Gioco e Malato non rimisurati.
+
+### Fusa
+
+Claudia ha scelto la risposta definitiva alle carezze: «Lo sciame si stringe e vibra piano, con piccole onde che lo attraversano». Sostituisce l’alone, rimosso. Vale per carezze dritte, in cerchio e nel sonno. Nessun suono nuovo; umore, energia e sonno seguono le regole di prima.
+
+| Valore | Sveglia | Nel sonno |
+|---|---|---|
+| Stringimento | 16% (circa 6% nel cerchio, per restare vicino al dito) | 7%, solo di lato |
+| Onde | 2 px, 0,8 al secondo | 1,4 px, 0,35 al secondo |
+| Vibrazione | 1 px, 3,6 al secondo | 0,6 px, 1,8 al secondo |
+| Luce sulla cresta | 45% | 30% |
+
+Tutti i valori sono in `purrAwake` e `purrAsleep`, l’effetto in `applyPurr`. Mancano di proposito in Spaventato e Malato. Il pallino del gioco non vibra. Il comando seriale `fusa` le mostra per 6 secondi.
+
+Sul CoreS3, avviate dal seriale: 30 fps in Sveglio (disegno da 5,6 a circa 7 ms) e in Dorme (da 5,5 a circa 7 ms). Memoria libera 21 KB, minimo 14,6 KB. Le carezze col dito e il cerchio sono verificati solo al computer.

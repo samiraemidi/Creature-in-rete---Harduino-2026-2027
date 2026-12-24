@@ -68,6 +68,7 @@ uint16_t* panelFrame(uint32_t now){
 void tapBeat(){simulation().gesture(lab::lightShake);}
 void gesture(int e){
   if(e==lab::invite)session.invite(simulation().now);
+  else if(e==12)simulation().showPurr();
   else if(e>=10)simulation().playAmbient(e-10); // 10 respiro interrotto, 11 vetro
   else simulation().gesture(e);
 }

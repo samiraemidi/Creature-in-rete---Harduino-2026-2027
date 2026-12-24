@@ -27,6 +27,13 @@ static void circles(lab::Creature& c,float cx,float cy,float r,int turns,int way
     c.moveTouch(int(cx+r*cosf(a)),int(cy+r*sinf(a)));c.update(c.now+20);
   }
 }
+// Distanza dal centro dopo le fusa, per un pallino che parte a distanza d in orizzontale.
+static float pulled(const lab::Creature& c,float d){
+  const float cx=lab::centerX+(c.core.state()==State::Dorme?c.roll:c.swayX);
+  float x=cx+d,y=lab::centerY+c.swayY,light=.5f;c.applyPurr(x,y,light,1);
+  assert(light>.25f&&light<.75f&&fabsf(y-lab::centerY-c.swayY)<3);
+  return x-cx;
+}
 int main(){
   // Appoggiarla: un urto solo, anche violento, con qualche vibrazione. Passarla di mano: sotto 1 g.
   assert(!feel([](int t){return t<60?6.f:t<120?1.5f:0.f;},2000,false).strong);
@@ -73,7 +80,7 @@ int main(){
     circles(c,110,150,60,4,way);
     assert(c.core.state()==State::Sveglio&&c.circle.turns==4&&c.circle.way==way);
     assert(c.circleAmount>.9f&&fabsf(c.circleX-110)<6&&fabsf(c.circleY-150)<6&&fabsf(c.circleRadius-60)<6);
-    assert(c.mood>=41&&c.mood<=42&&c.glows[0].on);
+    assert(c.mood>=41&&c.mood<=42&&c.purr>.9f);
     c.input.premuto=false;c.endTouch(4000);run(c,3000);assert(c.circleAmount<.02f);
   }
   // Strofinare avanti e indietro è una carezza, non un cerchio.
@@ -82,6 +89,31 @@ int main(){
     for(int t=0;t<4000;t+=20){const int s=t/20%40;c.moveTouch(100+5*(s<20?s:40-s),150+(s%3));c.update(c.now+20);}
     assert(!c.circle.turns);
     const float mood=c.mood;c.input.premuto=false;c.endTouch(4000);run(c,40);assert(c.mood==mood+1);
+  }
+  // Fusa: entrano ed escono senza scatti, stringono lo sciame e lo spostano poco.
+  for(bool asleep:{false,true}){
+    auto c=awake();c.mood=60;
+    if(asleep){c.energy=50;c.forceState(State::Dorme);run(c,1000);}
+    const auto state=c.core.state();
+    assert(state==(asleep?State::Dorme:State::Sveglio)&&!c.purr);
+    const float food=c.food,mood=c.mood,energy=c.energy;
+    assert(c.showPurr(3000));float before=0;
+    for(int t=0;t<6000;t+=20){
+      c.update(c.now+20);assert(fabsf(c.purr-before)<.09f);before=c.purr;
+      if(t==2000)assert(c.purr>.98f);
+      if(t>1500&&t<3000){
+        float x=pulled(c,100),near=pulled(c,4);
+        const auto &k=c.purring();
+        assert(x<100-100*k.squeeze+k.swell+.1f&&x>100-100*k.squeeze-k.swell-.1f);
+        assert(fabsf(near-4)<=k.swell+1);
+      }
+    }
+    assert(!c.purr&&c.core.state()==state&&c.food==food&&c.mood==mood&&c.energy==energy);
+  }
+  // Nessuna fusa da spaventata o malata: il tremore resta solo loro.
+  for(auto s:{State::Spaventato,State::Malato}){
+    auto c=awake();c.forceState(s);run(c,200);assert(!c.showPurr());
+    c.gesture(lab::caress);run(c,400);assert(c.core.state()!=s||!c.purr);
   }
   // A 100 non mangia e non si raccoglie sotto il dito. A 99 arriva a 100 e smette.
   {
