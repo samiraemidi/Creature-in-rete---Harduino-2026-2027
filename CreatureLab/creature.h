@@ -869,19 +869,21 @@ struct Creature {
       if(matureMeeting)germoglio=true;
     }
     if(state==State::Nascita&&previous!=state)rhythm.pulse(now,392);
-    if(calming)audio.comfort(calmStep);
-    else if(!forced&&core.cracks()>cracksBefore){
-      const int cracks=core.cracks();
-      audio.strike(240+32*cracks,cracks==creature_lab::hatchTouches?.48f:1.13f,cracks==creature_lab::hatchTouches?.64f:.19f,cracks==creature_lab::hatchTouches?.69f:.19f);
-    }else if(previous==State::GiocoFisico&&rhythm.accepted>priorHits)
-      audio.chime(rhythm.accepted,state==State::Storm?.38f:.21f);
+    if(state==State::Storm&&previous!=state)audio.utter(SwarmAudio::release);
+    else if(calming)audio.comfort(calmStep);
+    else if(!forced&&core.cracks()>cracksBefore)audio.call(false,core.cracks());
+    else if(previous==State::GiocoFisico&&rhythm.accepted>priorHits)
+      audio.utter(SwarmAudio::hit,rhythm.accepted);
+    else if(state==State::GiocoFisico&&previous!=state)audio.call(false,1);
+    else if(tapSound&&previous==State::Dorme&&freeFlight(state))audio.call(false,2);
     else if(state==State::Spaventato&&(previous!=state||tapSound||input.shaken))audio.call(true,3);
     else if(tapSound&&freeFlight(state)&&pokes)audio.call(true,pokes);
     else if(previous!=state)audio.transition(state);
     else if(state==State::Malato||state==State::Spaventato){
       if(tapSound||strokeSound||voiceSound||input.shaken)audio.flinch(strokeSound);
     }
-    else if(rhythm.errorShown&&(!hadError||priorError!=rhythm.errorAt))audio.strike(330,.43f,.14f,.72f);
+    else if(rhythm.errorShown&&(!hadError||priorError!=rhythm.errorAt))audio.utter(SwarmAudio::miss);
+    else if(tapSound&&(state==State::Nessuno||state==State::Nascita))audio.call(false,1);
     else if(rhythm.soundSequence!=priorSound)audio.strike(rhythm.hz,state==State::Unisono?1.12f:.55f,.14f,.08f);
     else if(hasHatched()&&strokeSound)audio.call(false,2);
     else if(hasHatched()&&voiceSound)audio.call(false,1);

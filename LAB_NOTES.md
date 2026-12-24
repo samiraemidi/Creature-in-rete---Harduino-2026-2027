@@ -269,3 +269,9 @@ I pallini stanchi e addormentati seguono gli stessi limiti e la stessa inerzia. 
 I tap di allarme aumentano di tensione fino al terzo. Carezze e nutrimento usano un richiamo più morbido. La sintesi è condivisa con la preview. In Morto rimangono la griglia e la scritta GAME OVER fluttuante. La scossa permette ancora la rinascita.
 
 Verificati nel simulatore gli estremi del pavimento, la risposta ai tre tap e alle tre carezze, la morte e la rinascita. Da provare sull’altoparlante e con i sensori del CoreS3.
+
+## Voce dei tap e ingresso in Storm
+
+Il motore condiviso sintetizza il fiato e tre risonanze vocali a 22.050 Hz. I tap sull’uovo, l’invito al gioco, i centri e gli errori hanno inflessioni distinte. I centri diventano più lunghi e acuti. Il quinto centro apre Storm con un urlo di 920 ms. I battiti proposti mantengono il riferimento ritmico. Restano invariati il silenzio volontario in Unisono, i controlli del menu e la logica della partita.
+
+Per verificare le risposte dalla radice del progetto eseguire `c++ -std=c++17 tests/tap_audio.cpp -o /tmp/harduino-tap && /tmp/harduino-tap`. Test su computer superato per uovo, errore, cinque centri, Storm e spavento. La registrazione di una partita nella preview ha raggiunto 16828/32767 senza saturazione. Da verificare la resa sull’altoparlante e la continuità audio con il carico dello Storm sul CoreS3.

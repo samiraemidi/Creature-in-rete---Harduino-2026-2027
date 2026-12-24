@@ -4,12 +4,11 @@
 namespace lab {
 // Suono condiviso fra CoreS3 e preview: mono PCM16 a 22050 Hz.
 //
-// Tutte le campane sono intonate sulla reference sveglio3 (quella di Unisono):
+// I segnali del tempo sono intonati sulla reference sveglio3 (quella di Unisono):
 // misurata in Fa minore, con il Fa a circa 354 Hz. Ogni frequenza viene portata
 // alla nota più vicina della pentatonica minore di Fa (Fa La♭ Si♭ Do Mi♭), così
 // interazioni, atmosfera e Storm suonano dentro la stessa armonia di Unisono.
-// Le interazioni hanno attacco lento, coda lunga e un piccolo riverbero: eteree,
-// alte e armoniche. Storm è il tessuto di Unisono, più piano e più morbido.
+// La risposta ai gesti usa una voce sintetica continua, indipendente dalla scala.
 struct SwarmAudio {
   static constexpr int rate=22050, block=512;
   // Pentatonica minore di Fa (Fa ≈ 354 Hz), da 530 a 2832 Hz.
@@ -124,21 +123,13 @@ struct SwarmAudio {
     previous=Bell{};atmosphere=Bell{};repeat=rate;
     remaining=feedback.left;
   }
-  // Interazioni: campane alte e armoniche, attacco lento e coda lunga, come in Unisono.
+  // Pulsazione proposta e transizioni non vocali.
   void strike(float pitch,float glide,float seconds,float grit){
     const float length=clamp(seconds*2.6f,.45f,1.4f);
     clip(int(clamp(pitch*18,1100,14000)),int(rate*clamp(length*.8f,.25f,.9f)));
     previous=feedback;
     ring(feedback,780+1.9f*(pitch-150),1+(glide-1)*.15f,length,grit*.3f);
     feedback.attack=int(rate*.045f);
-    remaining=feedback.left;
-  }
-  // Accento del gioco: il centro n sale di un grado della scala (Do, Mi♭, Fa, La♭...).
-  void chime(int step,float seconds){
-    previous=feedback;
-    ring(feedback,note(5+step),1,clamp(seconds*2.6f,.5f,1.4f),.1f);
-    feedback.attack=int(rate*.03f);
-    clip(4000+2200*step,int(rate*.5f));
     remaining=feedback.left;
   }
   static float voice(Bell &b){
@@ -163,47 +154,70 @@ struct SwarmAudio {
     throat=edgePhase=air=0;
     clip(front?3600:7600,cryLength);
   }
-  // Un solo richiamo vocale. La paura stringe la gola e spezza il fiato,
-  // il contatto gradito apre lentamente le armoniche e le lascia ricadere.
+  // Una sorgente glottale e tre formanti mobili. Il soffio passa nello
+  // stesso tratto vocale della parte intonata, anche durante l'urlo.
+  struct Formant {
+    float z1=0,z2=0,k=0;
+    void tune(float hz,float r){
+      k=2*r*creature_lab::detail::wave(creature_lab::detail::Tau*(.25f+hz/rate));
+    }
+    float sample(float x,float r){
+      const float y=(1-r)*x+k*z1-r*r*z2;
+      z2=z1;z1=y;return y;
+    }
+  } vowelA,vowelB,vowelC;
+  enum Inflection { pleasure, fear, hit, miss, release };
+  Inflection inflection=pleasure;
   int callLeft=0,callLength=1;
-  bool alarmCall=false;
-  float tension=0,larynx=0,overtone=0,vibrato=0,callTail=0,fold=0,breathy=0;
-  void call(bool alarm,int step){
-    alarmCall=alarm;tension=clamp(step/3.f,0,1);
-    callLeft=callLength=int(rate*(alarm?.17f+.19f*tension:.39f+.13f*tension));
+  float previousVoice=0,lastVoice=0;
+  float tension=0,larynx=0,vibrato=0,fold=0,breathy=0,callTail=0;
+  void utter(Inflection kind,int step=1){
+    previousVoice=lastVoice;
+    inflection=kind;
+    tension=clamp(step/(kind==hit?5.f:3.f),0,1);
+    const float duration=kind==release?.92f:kind==miss?.30f:kind==fear?.25f+.10f*tension:
+                         kind==hit?.32f+.20f*tension:.39f+.12f*tension;
+    remaining=callLeft=callLength=int(rate*duration);
     feedback=previous=Bell{};
-    replyLeft=0;
-    clip(alarm?3450:5600,callLength);
+    fragmentLeft=replyLeft=0;
   }
+  void call(bool alarm,int step){utter(alarm?fear:pleasure,step);}
+  void flinch(bool calm){call(!calm,1);}
   float vocal(){
-    if(!callLeft){callTail*=.92f;return callTail;}
-    const float t=1-float(callLeft--)/callLength;
-    const float u=1-t;
-    const float open=4*t*u;
-    const float tremor=oscillator(vibrato,alarmCall?29+13*tension:6+2*open);
+    if(!callLeft){lastVoice=0;return 0;}
+    const int age=callLength-callLeft--;
+    const float t=float(age)/callLength,u=1-t;
+    const bool peak=inflection==release, tense=inflection==fear, wrong=inflection==miss;
+    const float rise=clamp(t*(peak?5.f:tense?10.f:3.3f),0,1);
+    const float arch=rise*(2-rise)*u;
+    const float opening=wrong?u*u:clamp(arch*(peak?1.45f:1.28f),0,1);
+    const float vibr=oscillator(vibrato,tense?18.f:5.1f+1.6f*opening);
+    const float base=peak?386:tense?371+70*tension:wrong?268:300+92*tension;
+    const float hz=base+(peak?310:tense?238:wrong?155:96+46*tension)*opening
+                  +vibr*(tense?31:peak?24:11)*opening;
+    if(!(age&15)){
+      vowelA.tune(620+360*opening,.974f);
+      vowelB.tune(1450+(peak?660:460)*opening+55*vibr,.965f);
+      vowelC.tune(2780+320*opening,.951f);
+    }
     grain=1664525u*grain+1013904223u;
     const float noise=float(grain>>16)/32768.f-1;
-    breathy+=.35f*(noise-breathy);
-    float hz,env,edge;
-    if(alarmCall){
-      const float catchBreath=clamp(16*t,0,1)*(.22f+.78f*u);
-      hz=500+126*tension+catchBreath*(240+390*tension)+tremor*(32+42*tension)*u+105*breathy;
-      env=clamp(t*36,0,1)*u*(.84f+.16f*tremor)*(.31f+.13f*tension);
-      edge=.36f*u;
-    }else{
-      hz=475+54*tension+(186+84*tension)*open+15*open*tremor+25*breathy;
-      env=clamp(t*12,0,1)*u*(.26f+.05f*tremor);
-      edge=.10f+.15f*open;
-    }
-    const float sub=oscillator(fold,hz*(alarmCall?.527f:.502f)+tremor*9);
-    const float a=oscillator(larynx,hz*(1+sub*(alarmCall?.21f:.078f)));
-    const float b=oscillator(overtone,hz*(alarmCall?2.08f+.16f*u:2.012f-.018f*t));
-    const float vowel=(.51f-edge*.35f)*a+edge*b+.19f*(3*a-4*a*a*a)
-                      +.09f*sub+.12f*sub*b+breathy*(alarmCall?.5f:.22f);
-    callTail+=.68f*(env*vowel-callTail);
-    return callTail;
+    breathy+=.48f*(noise-breathy);
+    const float twin=oscillator(fold,hz*(tense?.53f:.503f)+4*vibr);
+    larynx+=hz*(1+(.046f+.055f*opening)*twin+.024f*breathy)/rate;
+    if(larynx>=1)larynx-=1;
+    const float g=larynx;
+    const float source=g<.39f?g*(.39f-g)*26.3f:0;
+    const float excitation=source-.26f+breathy*(.44f+.47f*t*t+(tense?.16f:0));
+    const float vowel=.40f*vowelA.sample(excitation,.974f)+1.08f*vowelB.sample(excitation,.965f)
+                     +1.01f*vowelC.sample(excitation,.951f);
+    const float env=clamp(age/(rate*(tense?.008f:.017f)),0,1)*clamp(u*2.6f,0,1)*(.50f+.50f*opening);
+    const float voiced=vowel*(1+.16f*twin)+.14f*excitation;
+    callTail+=.72f*(voiced-callTail);
+    // Una nuova sillaba può interrompere la precedente senza un salto di ampiezza.
+    lastVoice=previousVoice*clamp(1-age/96.f,0,1)+env*(peak?.69f:.55f+.06f*tension)*callTail;
+    return lastVoice;
   }
-  void flinch(bool calm){call(!calm,1);}
   float cry(){
     if(!cryLeft)return 0;
     const float t=1-float(cryLeft--)/cryLength;
@@ -359,16 +373,17 @@ struct SwarmAudio {
       }
       const float detail=.30f*voice(feedback)+.08f*voice(previous)+
                          (animated?.10f:ambience)*voice(atmosphere)+.45f*fragmentVoice();
-      const float bells=1.f*detail+.8f*reverb(detail);
+      const float utterance=vocal();
+      const float bells=detail+.8f*reverb(detail+.23f*utterance);
       const float bed=state==State::Unisono?1.12f:state==State::Storm?.76f:state==State::Annoiato?.23f:state==State::Dorme?.26f:.56f;
       float mix=distanceGain*(bed*(animated?1:.87f+ambience)*source+(animated?.36f:.75f)*bells)
-               +mouth+cry()+response()+vocal()*(.52f+.48f*distanceGain);
+               +mouth+cry()+response()+utterance*(.59f+.41f*distanceGain);
       if(resting)mix=source+.06f*detail;
       else mix+=hungerVoice(hunger)*(chewing?.12f:1.f)*(animated?.32f:1.f);
       low+=.057f*(mix-low); // passa-alto a circa 200 Hz, prima della conversione mono PCM16
       out[i]=muted?0:int16_t(32767*clamp(mix-low,-.98f,.98f));
     }
-    remaining=feedback.left;
+    remaining=feedback.left>callLeft?feedback.left:callLeft;
   }
   float low=0;
   void transition(creature_lab::State state){
