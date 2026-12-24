@@ -1,3 +1,5 @@
+// Arduino compila per spazio (-Os). Qui il disegno è il limite e la flash è a metà.
+#pragma GCC optimize ("O2")
 #include <M5Unified.h>
 #include <atomic>
 #include <Preferences.h>
@@ -8,8 +10,9 @@
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
-#include "unisono_radio.h"
-static unisono::Link incontro;
+// UNISONO COMUNE: file del docente, identico in ogni progetto. Non si modifica qui.
+#define UNISONO_SPECIE 5   // provvisorio, da confermare con il docente
+#include "unisono_comune.h"
 static lab::ControlCenter panel;
 
 // ============================================================================
@@ -50,11 +53,20 @@ struct AudioLock {
   ~AudioLock(){xSemaphoreGive(audioMutex);}
 };
 
+// Display e microSD usano gli stessi fili. Mentre il display riceve un fotogramma
+// dal task video, chi tocca la SD aspetta qui che i fili siano liberi.
+// Ordine fisso: prima BusLock, poi AudioLock.
+static SemaphoreHandle_t busFree=nullptr;
+struct BusLock {
+  BusLock(){if(busFree)xSemaphoreTake(busFree,portMAX_DELAY);}
+  ~BusLock(){if(busFree)xSemaphoreGive(busFree);}
+};
+
 #include "audio_sd.h"
 #include "progress_sd.h"
 static progress::Journal journal;
 static lab::Creature creature;
-static uint16_t pixels[lab::pixelCount];
+alignas(4) static uint16_t pixels[lab::pixelCount];
 static lab::View view=lab::View::live;
 static uint32_t lastFrame=0,lastImu=0,lastShake=0,touchStart=0;
 static bool pressed=false,displayReady=false,imuEnabled=true,viewDirty=true;
@@ -216,62 +228,49 @@ static void routeAudio(uint32_t now){
     else Serial.println("[AUDIO] ERRORE: M5.Speaker.begin() fallito, riprovo");
   }
 }
-// Il comando aereo controlla anche ESP-NOW. Una sessione già accettata
-// può arrivare alla sua fine naturale usando l'orologio locale.
+// Il comando aereo spegne anche ESP-NOW: se era in sessione esce solo questa creatura.
 static bool applyAirplane(bool enabled){
   if(enabled){
-    incontro.stop();
+    unisono::ferma();
     return WiFi.mode(WIFI_OFF);
   }
-  return incontro.begin();
+  return unisono::inizia();
 }
 
+// Regola 14: si accetta sempre, si propone quando lo decide la specie.
+// Nascita, energia e pausa di 4 minuti valgono solo qui.
 static void requestUnisono(){
-  if(view!=lab::View::live||panel.settings.airplane||!incontro.ready){
-    Serial.println("Unisono: usa la vista live e invia radio on.");return;
-  }
-  if(creature.core.state()==creature_lab::State::Unisono){
-    Serial.println("Unisono gia' in corso.");return;
-  }
-  incontro.requested=true;
+  if(!unisono::radioOk){Serial.println("Unisono: radio spenta. Invia radio on.");return;}
+  if(view!=lab::View::live){Serial.println("Unisono: usa la vista live.");return;}
+  if(unisono::attivo()){unisono::stampaStato();return;}
+  if(unisono::puoRientrare()){unisono::rientra();return;}
+  const uint32_t pause=creature.core.incontroRestante(millis(),creature.input.cooldownIncontroMs);
+  if(!creature.hasHatched())Serial.println("Invito non avviato: la creatura non e' nata.");
+  else if(creature.energy<=creature.input.sogliaEnergiaUnisono)
+    Serial.printf("Invito non avviato: energia %.0f, serve > %d.\n",creature.energy,creature.input.sogliaEnergiaUnisono);
+  else if(pause)Serial.printf("Invito non avviato: pausa di specie, ancora %lu s. Accettare resta possibile.\n",(unsigned long)(pause/1000));
+  else unisono::proponi();
+}
+static void leaveUnisono(){
+  if(unisono::attivo())unisono::esci();
+  else Serial.println("Unisono: nessuna sessione in corso.");
 }
 
 static void stepWithRadio(uint32_t now){
-  using creature_lab::State;
-  const auto before=creature.core.state();
-  const bool eligible=!creature.localTest&&creature.hasHatched()&&creature.energy>creature.input.sogliaEnergiaUnisono&&
-      !creature.core.incontroRestante(now,creature.input.cooldownIncontroMs);
-  incontro.poll(now,eligible||creature.stormPending);
-  const bool command=incontro.requested;
-  incontro.requested=false;
-  auto &in=creature.input;
-  const bool stillWaiting=creature.stormPending&&now-creature.stormAskedAt<lab::Creature::answerMs;
-  const bool confirmed=!incontro.pendingReply||(incontro.answered&&stillWaiting);
-  in.orologioRadio=!creature.localTest&&incontro.ready&&incontro.session&&confirmed&&incontro.age(now)<incontro.duration;
-  if(!creature.localTest&&before==State::Unisono&&incontro.session)in.orologioRadio=true;
-  if(in.orologioRadio){
-    in.tempoSessioneMs=incontro.age(now);
-    in.incontroMs=incontro.duration;
+  unisono::annStato=uint8_t(creature.core.state());
+  unisono::annBisogni[0]=uint8_t(creature.food);unisono::annBisogni[1]=uint8_t(creature.energy);
+  unisono::annBisogni[2]=uint8_t(creature.mood);unisono::annBisogni[3]=uint8_t(creature.social);
+  unisono::annGenerazione=uint8_t(creature.core.generation());
+  // Il richiamo dello Storm aspetta 5 s: apre la sessione appena c'e' qualcuno nella stanza.
+  if(creature.stormPending&&!unisono::attivo()&&!unisono::inRiposo()&&unisono::vicini()>0)unisono::proponi();
+  // Dito fermo per 2 s, oppure uno stato scelto a mano: esce solo questa creatura.
+  if(unisono::attivo()&&(creature.wantsToLeave()||creature.input.forzaStato)){
+    creature.holding=creature.unisonTouch=false;
+    unisono::esci();
   }
-  if(before!=State::Unisono&&(in.orologioRadio||(command&&!creature.stormPending)))creature.gesture(lab::invite);
+  const double elapsed=unisono::trascorsoMs();
+  creature.followSession(unisono::attivo(),elapsed>0?uint32_t(elapsed):0,1000u*unisono::durata,unisono::bpm);
   creature.update(now);
-  if(creature.core.state()==State::Unisono){
-    if(creature.localTest)return;
-    if(before!=State::Unisono&&incontro.ready){
-      if(!incontro.session)incontro.open(now,in.incontroMs);
-      incontro.confirm(now);
-    }
-  }else{
-    if(creature.stormPending&&incontro.ready&&!incontro.session)
-      incontro.open(now,creature_lab::Input::durataIncontroLocale,true);
-    if(incontro.session&&!(creature.stormPending&&incontro.pendingReply)){
-      if(before==State::Unisono||incontro.pendingReply)incontro.finish();
-      else incontro.clear();
-    }
-    in.orologioRadio=false;
-    in.incontroMs=creature_lab::Input::durataIncontroLocale;
-    if(command)Serial.println("Invito non avviato: verifica nascita, energia > 80 e riposo dopo Unisono.");
-  }
 }
 
 // Il CoreS3 usa il PMIC AXP2101. Leggere con esito I2C evita falsi 0% su errore.
@@ -405,17 +404,13 @@ static void setVolume(int volume){
 static void listStates();
 static void radioReport(){
   uint8_t actual=0;wifi_second_chan_t second;
-  if(incontro.ready)esp_wifi_get_channel(&actual,&second);
-  const uint32_t now=millis();
-  unsigned seen=0,joined=0;
-  for(const auto &peer:incontro.peers)if(peer.seen&&now-peer.lastSeen<6000){
-    ++seen;
-    if(incontro.session&&peer.session==incontro.session)++joined;
-  }
-  Serial.printf("[RADIO] attiva=%d aereo=%d canale=%u id=%u vicini_6s=%u sessione=%u altri_in_sessione=%u risposta=%d energia=%.0f soglia=>%d cooldown_ms=%lu\n",
-    int(incontro.ready),int(panel.settings.airplane),actual,incontro.id,seen,incontro.session,joined,
-    int(incontro.answered),creature.energy,creature.input.sogliaEnergiaUnisono,
-    (unsigned long)creature.core.incontroRestante(now,creature.input.cooldownIncontroMs));
+  if(unisono::radioOk)esp_wifi_get_channel(&actual,&second);
+  unisono::stampaStato();
+  Serial.printf("[RADIO] attiva=%d aereo=%d canale=%u id=%u vicini=%d sessione=%u altri_in_sessione=%d ricevuti=%lu scartati=%lu proporre: energia=%.0f soglia=>%d pausa_ms=%lu\n",
+    int(unisono::radioOk),int(panel.settings.airplane),actual,unisono::mioId,unisono::vicini(),
+    unisono::attivo()?unisono::sessione:0,unisono::viciniInSessione(),
+    (unsigned long)unisono::ricevuti,(unsigned long)unisono::scartati,creature.energy,creature.input.sogliaEnergiaUnisono,
+    (unsigned long)creature.core.incontroRestante(millis(),creature.input.cooldownIncontroMs));
 }
 static void printHelp(){
   Serial.println("[CMD] sd | sd on/off | suona sveglio | k livello SD");
@@ -423,7 +418,7 @@ static void printHelp(){
   Serial.println("[CMD] --- comandi (Monitor seriale, 115200 baud, scrivi e premi Invio) ---");
   Serial.println("[CMD] STATI: stato sveglio | stato gioco fisico | stato storm | stato unisono | stato dorme ...");
   Serial.println("[CMD]        'stato' da solo elenca tutti gli stati");
-  Serial.println("[CMD] ? aiuto | i info | p statistiche on/off | prova unisono");
+  Serial.println("[CMD] ? aiuto | i info | p statistiche on/off | prova unisono | esci | rientra");
   Serial.println("[CMD] AUDIO: v volume 0/40/75/100 | + / - volume +-10 | 1 2 3 bip di prova | m guadagno atmosfera");
   Serial.println("[CMD] VIDEO: d diagnostica | f fotogramma confronto | l live | b cronometra il disegno");
   Serial.println("[CMD] SENSI: s IMU on/off | c calibra | o copertura | r scossa ritmica");
@@ -480,7 +475,7 @@ static void runKey(int key);
 #include "sd_install.h"
 #include "clean_sd.h"
 static void runLine(char *line){
-  if(!strcmp(line,"harduino-sync-v1")){installer::session();return;}
+  if(!strcmp(line,"harduino-sync-v1")){BusLock bus;installer::session();return;}
   // Minuscole, spazi multipli ridotti a uno, niente spazi ai bordi.
   char clean[40];unsigned n=0;
   for(char *c=line;*c&&n+1<sizeof(clean);++c){
@@ -492,7 +487,7 @@ static void runLine(char *line){
   clean[n]=0;
   if(!n)return;
   if(!strcmp(clean,"wav verifica")||!strcmp(clean,"wav pulisci")){
-    cleanAudio(!strcmp(clean,"wav pulisci"));return;
+    BusLock bus;cleanAudio(!strcmp(clean,"wav pulisci"));return;
   }
   if(!strcmp(clean,"memoria")){
     Serial.printf("[VITA] SD=%d attiva=%d copia=%u errore=%d cibo=%u vittorie=%u\n",
@@ -531,6 +526,11 @@ static void runLine(char *line){
   }
   if(n==1){runKey(clean[0]);return;}
   if(strcmp(clean,"prova unisono")==0){requestUnisono();return;}
+  if(strcmp(clean,"esci")==0){leaveUnisono();return;}
+  if(strcmp(clean,"rientra")==0){
+    if(!unisono::rientra())Serial.println("Unisono: nessuna sessione lasciata in cui rientrare.");
+    return;
+  }
   if(strcmp(clean,"stato")==0||strcmp(clean,"stati")==0){listStates();return;}
   if(strcmp(clean,"aiuto")==0||strcmp(clean,"help")==0){printHelp();listStates();return;}
   if(strncmp(clean,"stato ",6)==0){forceState(clean+6);return;}
@@ -656,7 +656,7 @@ static void runKey(int key){
         int(speakerReady),int(micAvailable),int(creature.rhythm.muted),panel.settings.volume,
         (unsigned long)audioBlocks.load(),(unsigned long)audioUnderruns.load(),creature.audio.ambience);
       Serial.printf("[BOOT] heap libero=%lu minimo=%lu | radio=%s id=%u\n",(unsigned long)ESP.getFreeHeap(),
-        (unsigned long)ESP.getMinFreeHeap(),incontro.ready?"attiva":"spenta",unsigned(incontro.id));
+        (unsigned long)ESP.getMinFreeHeap(),unisono::radioOk?"attiva":"spenta",unsigned(unisono::mioId));
       Serial.printf("Soffio: mic=%d prossimita=%d raw=%.3f filtrato=%.3f IR=%u esito=%d tocchi=%d scala=%.2f\n",
                     micAvailable,proximityAvailable,creature.blow.raw,creature.blow.filtered,
                     unsigned(proximityReading),int(creature.blow.status),creature.core.cracks(),creature.shownScale);
@@ -715,7 +715,7 @@ void setup(){
   // Aereo è una pausa per la sessione corrente. Conserva gli altri controlli.
   panel.settings.airplane=false;
   if(!applyAirplane(false))Serial.println("Unisono: radio non pronta. Riprova con radio on.");
-  else if(incontro.ready)Serial.printf("Unisono pronto, id %u, canale 1. Comando: prova unisono\n",incontro.id);
+  else Serial.printf("Unisono v2 pronto, id %u, canale 1. Comando: prova unisono\n",unisono::mioId);
   savedSettings=panel.settings.packed();
   M5.Display.setBrightness(panel.settings.backlight());
   if(M5.Mic.isRunning())M5.Mic.end();
@@ -741,53 +741,110 @@ void setup(){
   lastFrame=lastImu=millis();
   if(xTaskCreatePinnedToCore(audioTask,"audio",4096,nullptr,3,&audioHandle,0)!=pdPASS)
     Serial.println("[AUDIO] ERRORE: task audio non creato");
+  beginVideo();
   statsSince=millis();
   printHelp();
 }
 
-// CRC su tessere 32x8. Per ogni fascia inviamo il rettangolo che contiene
-// tutti i pixel cambiati, comprese le scie da cancellare. Il ritaglio di
-// M5GFX conserva il passo sorgente di 320 pixel e lo scambio RGB565.
+// Impronta su tessere 32x8. Per ogni fascia inviamo il rettangolo che contiene
+// tutti i pixel cambiati, comprese le scie da cancellare. loop() copia i rettangoli
+// in PSRAM e riparte a disegnare: il task video li invia nel frattempo. Il ritaglio
+// di M5GFX conserva il passo sorgente di 320 pixel e lo scambio RGB565.
+struct Patch {int16_t x,y,w,h;};
+static constexpr int patchRows=lab::height/8;
+static Patch patches[patchRows];
+static int patchCount=0;
+static uint16_t *screenCopy=nullptr;
+static TaskHandle_t videoHandle=nullptr;
 static uint32_t lastPixels=0;
+static std::atomic<uint32_t> sendUs{0};
+static std::atomic<int> readyPatches{0}; // fasce già copiate: l'invio non le supera mai
+
+static void sendPatches(const uint16_t *source,bool parallel){
+  const uint32_t begin=micros();
+  M5.Display.startWrite();
+  for(int i=0;i<patchCount;++i){
+    while(parallel&&readyPatches.load(std::memory_order_acquire)<=i)delayMicroseconds(20);
+    const auto &p=patches[i];
+    M5.Display.setClipRect(p.x,p.y,p.w,p.h);
+    M5.Display.pushImage(0,p.y,lab::width,p.h,source+p.y*lab::width);
+  }
+  M5.Display.clearClipRect();M5.Display.endWrite();
+  sendUs=micros()-begin;
+}
+static void videoTask(void*){
+  for(;;){
+    ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+    sendPatches(screenCopy,true);
+    xSemaphoreGive(busFree);
+  }
+}
+static void beginVideo(){
+  busFree=xSemaphoreCreateBinary();
+  if(!busFree)return;
+  xSemaphoreGive(busFree);
+  screenCopy=(uint16_t*)ps_malloc(sizeof(pixels));
+  // Core 0, sotto la priorità dell'audio: il suono non aspetta mai il video.
+  if(screenCopy&&xTaskCreatePinnedToCore(videoTask,"video",3072,nullptr,1,&videoHandle,0)!=pdPASS)videoHandle=nullptr;
+  if(!videoHandle)Serial.println("[VIDEO] invio parallelo non disponibile, invio diretto");
+}
 static void transferFrame(){
-  constexpr int w=32,h=8,cols=lab::width/w,rows=lab::height/h;
+  constexpr int w=32,h=8,cols=lab::width/w,rows=patchRows;
   static_assert(lab::width%w==0 && lab::height%h==0);
-  static uint32_t crc[rows][cols]{};
+  static uint32_t marks[rows][cols]{};
   static bool first=true;
   uint8_t left[rows],right[rows];
   lastPixels=0;
   for(int y=0;y<rows;y++){
     left[y]=cols;right[y]=0;
     for(int x=0;x<cols;x++){
+      // Ogni passo è invertibile: un solo gruppo di pixel diverso cambia sempre l'impronta.
       uint32_t hash=0;
       for(int r=0;r<h;r++){
-        const auto *line=pixels+(y*h+r)*lab::width+x*w;
-        hash=esp_rom_crc32_le(hash,reinterpret_cast<const uint8_t*>(line),2*w);
+        const auto *line=reinterpret_cast<const uint32_t*>(pixels+(y*h+r)*lab::width+x*w);
+        for(int i=0;i<w/2;++i){hash=(hash^line[i])*0x9E3779B1u;hash^=hash>>15;}
       }
-      if(first||crc[y][x]!=hash){
+      if(first||marks[y][x]!=hash){
         if(left[y]==cols)left[y]=x;
-        right[y]=x+1;crc[y][x]=hash;
+        right[y]=x+1;marks[y][x]=hash;
       }
     }
   }
   first=false;
+  // Il task video legge patches e screenCopy: si toccano solo a invio concluso.
+  if(busFree)xSemaphoreTake(busFree,portMAX_DELAY);
+  patchCount=0;
   for(int y=0;y<rows;){
     if(!right[y]){++y;continue;}
     const int from=y++;
-    while(y<rows&&left[y]==left[from]&&right[y]==right[from])++y;
-    const int width=w*(right[from]-left[from]),height=h*(y-from);
-    if(!lastPixels)M5.Display.startWrite();
-    M5.Display.setClipRect(left[from]*w,from*h,width,height);
-    M5.Display.pushImage(0,from*h,lab::width,height,pixels+from*h*lab::width);
-    lastPixels+=width*height;
+    // Fasce di 32 righe al massimo, per far partire l'invio mentre si copia il resto.
+    while(y<rows&&y-from<4&&left[y]==left[from]&&right[y]==right[from])++y;
+    const Patch p={int16_t(left[from]*w),int16_t(from*h),int16_t(w*(right[from]-left[from])),int16_t(h*(y-from))};
+    patches[patchCount++]=p;
+    lastPixels+=p.w*p.h;
   }
-  if(lastPixels){M5.Display.clearClipRect();M5.Display.endWrite();}
+  if(patchCount&&videoHandle){
+    readyPatches.store(0,std::memory_order_relaxed);
+    xTaskNotifyGive(videoHandle);
+    for(int i=0;i<patchCount;++i){
+      const auto &p=patches[i];
+      for(int r=p.y;r<p.y+p.h;++r){
+        const int at=r*lab::width+p.x;
+        memcpy(screenCopy+at,pixels+at,p.w*sizeof(uint16_t));
+      }
+      readyPatches.store(i+1,std::memory_order_release);
+    }
+    return;
+  }
+  if(patchCount)sendPatches(pixels,false);
+  if(busFree)xSemaphoreGive(busFree);
 }
 
 void loop(){
   if(!audioMutex){delay(100);return;}
   M5.update();
   readDebug();
+  unisono::aggiorna();   // a ogni giro, anche fra un fotogramma e l'altro
   const uint32_t now=millis();
   routeAudio(now);
   sampleBlow(now,speakerPlayed&&now-speakerAt<110);
@@ -844,15 +901,15 @@ void loop(){
   card.service(int(creature.core.state()),audioWanted&&speakerReady);
   if(statsOn&&now-statsSince>=1000){
     const uint32_t n=stats.frames?stats.frames:1;
-    Serial.printf("[STAT] fps=%.1f stato=%s upd=%lu/%luus disegno=%lu/%luus lcd=%lu/%luus "
-                  "audio_blocchi=%lu interruzioni=%lu vol=%d speaker=%d heap=%lu pannello=%d live=%d lcd_ultimo_pct=%u stack_libero loop=%u audio=%u\n",
+    Serial.printf("[STAT] fps=%.1f stato=%s upd=%lu/%luus disegno=%lu/%luus lcd=%lu/%luus invio=%luus "
+                  "audio_blocchi=%lu interruzioni=%lu vol=%d speaker=%d heap=%lu pannello=%d live=%d lcd_ultimo_pct=%u stack_libero loop=%u audio=%u video=%u\n",
       stats.frames*1000.f/(now-statsSince),stateName(creature.core.state()),
       (unsigned long)(stats.updSum/n),(unsigned long)stats.updMax,
       (unsigned long)(stats.drawSum/n),(unsigned long)stats.drawMax,
-      (unsigned long)(stats.lcdSum/n),(unsigned long)stats.lcdMax,
+      (unsigned long)(stats.lcdSum/n),(unsigned long)stats.lcdMax,(unsigned long)sendUs.load(),
       (unsigned long)audioBlocks.load(),(unsigned long)audioUnderruns.load(),panel.settings.volume,int(speakerReady),
       (unsigned long)ESP.getFreeHeap(),int(panel.shown>=1),int(view==lab::View::live),unsigned(lastPixels*100/lab::pixelCount),unsigned(uxTaskGetStackHighWaterMark(nullptr)),
-      unsigned(audioHandle?uxTaskGetStackHighWaterMark(audioHandle):0));
+      unsigned(audioHandle?uxTaskGetStackHighWaterMark(audioHandle):0),unsigned(videoHandle?uxTaskGetStackHighWaterMark(videoHandle):0));
     stats=FrameStats{};statsSince=now;
     if(timedReport&&now-reportStart>=10000){
       statsOn=timedReport=false;
@@ -875,7 +932,7 @@ void loop(){
   uint32_t logicUs=0;
   if(view==lab::View::live){
     static creature_lab::State loggedState=creature_lab::State::Nessuno;
-    if(panel.resetRequested)incontro.clear();
+    if(panel.resetRequested)unisono::esci();
     {AudioLock lock;panel.apply(creature);stepWithRadio(now);}
     if(panel.saveEnabled!=journal.enabled){
       journal.enabled=panel.saveEnabled;
@@ -890,6 +947,10 @@ void loop(){
       Serial.printf("[FSM] %s -> %s | cibo=%.0f umore=%.0f energia=%.0f social=%.0f t=%lus\n",
         stateName(loggedState),stateName(state),creature.food,creature.mood,creature.energy,creature.social,
         (unsigned long)(now/1000));
+      if(loggedState==creature_lab::State::Dorme&&state==creature_lab::State::Spaventato)
+        Serial.printf("[SONNO] %s: posa x %.2f y %.2f giro %.2f | riferimento %.2f %.2f %.2f\n",
+          creature.input.sleepFright?"rovesciata":"stato scelto a mano",creature.tilt,creature.tiltY,creature.overturn,
+          creature.restX,creature.restY,creature.restTurn);
       loggedState=state;
     }
   }

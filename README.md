@@ -20,7 +20,7 @@ Il renderer C++ condiviso disegna puntini procedurali su nero. Il pallino bianco
 
 1. Tocca tre volte l’uovo al centro oppure scuoti una volta. I pallini bianchi si disperdono per due secondi, si fermano, ricoprono i granuli sul bordo inferiore e riprendono il volo di Sveglio. Tocca il punto colorato più grande nello sciame Sveglio per entrare in **Gioco**. Il punto si sposta al centro e i bianchi si raccolgono attorno a lui.
 2. Segui il cuore con un tap sul display o una scossa leggera. Il primo ritmo è regolare (1080 ms), il secondo più rapido (980 ms). Seguono accelerazioni, rallentamenti e sincopi. Dal quinto livello si alternano cinque motivi avanzati. La difficoltà avanza solo con le vittorie. Ogni battito centrato aumenta il raggio del cuore e dello sciame. Il primo gesto a tempo avvia la serie. Da quel momento un gesto fuori tempo o un battito mancato azzera la serie e lo sciame trema in rosso. Dopo 10 s di inattività torna Sveglio. Al quinto centro consecutivo lo sciame esplode soprattutto nel colore del turno, conservando tracce dei colori già acquisiti e del bianco. Fra 3 e 4,2 s si apre in una nube, dal secondo 13 al 16 ritrova il nuoto e i colori personali. Toccare lo schermo durante Storm spaventa lo sciame. Poi riprende Sveglio. In Sveglio tre scosse leggere attivano ancora il Fuori programma.
-3. Nella preview, per Unisono usa l’invito simulato con energia > 80 e cooldown scaduto. Tocca il display durante Unisono per silenziare o ripristinare il suono. Per la prova del Germoglio seleziona **Partner maturo simulato**, matura fino a Nirvana e completa un incontro. Il Germoglio resta registrato nella sessione e l’incontro si conclude senza impronta visiva; la persistenza dopo riavvio e lo scambio fra dispositivi richiedono il collegamento alla piattaforma.
+3. Nella preview, per Unisono usa l’invito simulato: è accettato da qualsiasi stato. Durante Unisono un tocco breve silenzia o ripristina il suono, il dito fermo per 2 s fa uscire solo questa creatura. Per la prova del Germoglio seleziona **Partner maturo simulato**, matura fino a Nirvana e completa un incontro. Il Germoglio resta registrato nella sessione e l’incontro si conclude senza impronta visiva; la persistenza dopo riavvio e lo scambio fra dispositivi richiedono il collegamento alla piattaforma.
 
 | Parametro | Valore iniziale |
 |---|---:|
@@ -30,8 +30,8 @@ Il renderer C++ condiviso disegna puntini procedurali su nero. Il pallino bianco
 | Finestra del battito | ±240 ms |
 | Ingresso nel gioco | Energia > 30 |
 | Storm | Al quinto battito; durata 16 s |
-| Unisono | Energia > 80; durata 8 s |
-| Cooldown Unisono | 4 min, regolabile da 3 a 5 min |
+| Unisono, accettare | Da qualsiasi stato, senza soglie; massimo 60 s, poi 10 s di riposo |
+| Unisono, proporre | Energia > 80 (il richiamo dallo Storm ne è esente) e pausa di 4 min, regolabile da 3 a 5 min |
 
 ### Scelte tra tavole e sandbox precedente
 
@@ -39,7 +39,7 @@ Il renderer C++ condiviso disegna puntini procedurali su nero. Il pallino bianco
 |---|---|
 | Ingresso in Storm | Il core prima usava solo energia > 80. La tavola FSM mostra anche una freccia con nutrimento > 80. La prova attuale usa cinque battiti corretti consecutivi, senza ulteriori soglie al completamento. Energia > 30 avvia il gioco; il nutrimento resta nel ramo fame/malattia. |
 | Nascita e durata Storm | Tre tocchi sulla membrana o una scossa avviano la schiusa e il pasto prima di Sveglio. La durata iniziale di Storm è 16 s. |
-| Invito, uscita e cooldown | La FSM 680:12 annota controllo > 40 e passa attraverso Traccia, mentre la presentazione Unisono richiede energia > 80. Uso l'energia della presentazione, un cooldown di 4 min, ritorno allo stato precedente e una traccia sovrapposta allo stato Sveglio. |
+| Invito, uscita e pausa | L'ingresso segue il protocollo comune v2 del corso, che supera le soglie della FSM 680:12. Energia della presentazione e pausa di 4 min restano solo per proporre. Al termine riprende lo stato precedente. |
 | Malattia | Solo nutrimento ≤20. Guarigione con un pasto che riporta il valore a 21 o più. Dopo un’ora continua di malattia lo sciame muore. |
 | Umore | −1 ogni 20 s fuori da sonno, gioco e Storm. Volo e scie si attenuano da 50. Sotto 20 entra in Annoiato, a zero si ferma. Il pallino del gioco resta attivo. |
 | Socialità | +8 in Unisono, −1 ogni quattro giorni di esecuzione. |
@@ -66,7 +66,8 @@ Sul CoreS3 con questo sketch, apri il **Monitor seriale** in Arduino IDE a **115
 | `d` | Mostra la vista **Diagnostica**. Controlla bordo su tutti e quattro i lati, cerchio al centro, angoli rosso/verde/blu/giallo e campioni in basso. |
 | `f` | Mostra **Fotogramma di confronto**. Usa i valori iniziali, inclinazione zero, tempo fisso di 2 s e sequenza procedurale senza casualità. |
 | `g` | Avvia la prova del Gioco. |
-| `prova unisono` oppure `u` | Avvia sul CoreS3 un Unisono e invita via radio le altre creature disponibili. |
+| `prova unisono` oppure `u` | Propone sul CoreS3 un Unisono, o entra in quello già in corso nella stanza. |
+| `esci` / `rientra` | Uscita personale dalla sessione e rientro nella stessa sessione. |
 | `o` | Attiva o rimuove la copertura simulata. In Spaventato, mantienila per 5 s. |
 | `e` / `t` | Alterna energia 75/85 / variante Storm espansiva o intrusiva. Usa `g` per iniziare a giocare. |
 | `n` | Porta lo sciame all’ultimo pallino. Tieni premuto per 20 secondi per guarire. |
@@ -96,7 +97,7 @@ Sul display live, in qualunque stato, trascina dai primi 14 pixel superiori vers
 Scorri orizzontalmente sul pannello, fuori dalle barre di luminosità e volume. I quattro punti in basso indicano la pagina.
 
 - Nella seconda pagina tocca la barra oppure trascinala fino al valore voluto. Il valore viene applicato al rilascio, così attraversare una soglia durante il trascinamento non cambia stato. Per un singolo punto usa − o +. Scorri fuori dalle barre per cambiare pagina. Ogni riga indica il valore, il passo e quanto manca alla prossima variazione ordinaria. In Malato il conto alla rovescia di nutrimento è separato dagli urti. Un individuo si spegne a ogni contatto, il primo dopo due secondi e i successivi ogni quattro. L’ultimo rimane fino al limite di un’ora. Nutrire sospende gli urti. La soglia di guarigione è 21.
-- La terza pagina permette di provare nove stati. Il tasto rosso **Nascita** apre la quarta pagina e lascia la partita attiva. Scorri verso destra per tornare indietro senza cancellare i progressi. Unisono è locale e non invita altre schede. Le prove possono cambiare la partita, anche i valori necessari per entrare nello stato selezionato. La memoria attiva salva anche le modifiche tecniche.
+- La terza pagina permette di provare nove stati. Il tasto rosso **Nascita** apre la quarta pagina e lascia la partita attiva. Scorri verso destra per tornare indietro senza cancellare i progressi. Unisono è locale, dura 8 s e non invita altre schede. Scegliere uno stato durante una sessione radio fa uscire questa creatura. Le prove possono cambiare la partita, anche i valori necessari per entrare nello stato selezionato. La memoria attiva salva anche le modifiche tecniche.
 
 - La quarta pagina ha un solo pulsante rosso. **Un tap su RESET cancella subito la partita** e riporta all’uovo. Lo scorrimento laterale annulla il tap. Se presente, la microSD riceve una partita nuova in entrambe le copie anche quando il salvataggio automatico è disabilitato. Attendi il messaggio `[VITA] reset verificato su entrambe le copie` prima di spegnere. Restano le impostazioni del dispositivo e i WAV.
 
@@ -106,29 +107,29 @@ Ogni vittoria lascia cinque pallini del colore giocato. La sequenza è arancione
 
 Sul CoreS3 la seconda pagina mostra Memoria microSD, attiva come impostazione iniziale. Disattivarla sospende salvataggio e ripristino senza cancellare i file. Riattivarla salva la partita in corso. Il comando seriale `memoria` indica la copia verificata più recente. Il browser non tocca la scheda.
 
-I due file alternati `/harduino/vita0.bin` e `vita1.bin` contengono valori, timer, progressi di nascita e malattia, vittorie, colori e stadio. Il firmware salva ai cambiamenti con almeno 1,2 s fra le scritture e ogni 30 s durante la vita attiva. Le frazioni di tempo dopo l’ultimo salvataggio possono andare perse. Il tempo da spento non conta. Gioco, Storm e Unisono in corso tornano a uno stato stabile al riavvio.
+I due file alternati `/harduino/vita0.bin` e `vita1.bin` contengono valori, timer, progressi di nascita e malattia, vittorie, colori e stadio. Il firmware salva ai cambiamenti con almeno 1,2 s fra le scritture e ogni 30 s durante la vita attiva. Le frazioni di tempo dopo l’ultimo salvataggio possono andare perse. Il tempo da spento non conta. Gioco e Storm in corso tornano a uno stato stabile al riavvio. Durante Unisono si salva lo stato sospeso.
 
 La scheda salva i progressi. I WAV presenti restano disponibili con il comando manuale `suona <categoria>`. L’ascolto manuale sostituisce temporaneamente la voce. Il cambio di stato o `sd on` riporta al suono normale. Il firmware non crea più trame WAV all’avvio.
 
 La colonna sinistra regola modalità aereo, modalità giorno (fondo chiaro), volume e luminosità. La luminosità minima corrisponde a 18/255 di retroilluminazione, il volume minimo silenzia lo speaker. A destra si leggono nutrimento, umore, energia e socialità. Il pigmento dei valori vitali varia continuamente verso il rosso. Volume, luminosità e modalità giorno si salvano al rilascio, in Preferences sul dispositivo e nella memoria locale del browser quando disponibile.
 
-All’avvio la radio ESP-NOW è attiva. AEREO la sospende fino al prossimo riavvio. Il comando seriale `radio on` la riattiva e stampa il rapporto senza invitare altri dispositivi. Una sessione già accettata conserva la sua scadenza locale. Nella preview luminosità e modalità aereo sono simulate, il volume controlla il canale Web Audio dopo l’attivazione del suono. La diagnostica RGB565 conserva la propria palette di riferimento.
+All’avvio la radio ESP-NOW è attiva. AEREO la sospende fino al prossimo riavvio. Il comando seriale `radio on` la riattiva e stampa il rapporto senza invitare altri dispositivi. Attivarla durante una sessione fa uscire solo questa creatura. Nella preview luminosità e modalità aereo sono simulate, il volume controlla il canale Web Audio dopo l’attivazione del suono. La diagnostica RGB565 conserva la propria palette di riferimento.
 
 Nella barra superiore della tendina il CoreS3 mostra il campo Wi-Fi della rete associata e la percentuale letta dal suo AXP2101. Il rosso segnala una carica residua fino al 20%, il fulmine segnala la ricarica attiva. In anteprima si possono provare questi casi con “Stato dispositivo simulato”.
 
 
 ### Provare Unisono fra CoreS3
 
-1. Carica lo sketch su almeno due schede vicine. Fai schiudere le creature, lasciale in vista live e disattiva la modalità aereo. Ogni creatura deve avere energia superiore a 80 e aver concluso il proprio cooldown (4 minuti).
-2. Apri il Monitor seriale di una sola scheda a 115200 baud. Invia `prova unisono` oppure `u`. L’origine stampa il numero della sessione; i partecipanti riportano lo stesso numero sulla propria seriale. Il comando usa il protocollo ESP-NOW v1 di TestSincronia sul canale 1, senza router.
-3. Controlla l’ingresso e il ritorno allo stato precedente. Il primo SYNC parte subito, poi ogni 2 s. Un ricevitore che perde il primo invito può entrare al successivo se restano almeno 2 s. Ogni partecipante segue il tempo trascorso dall’origine e può terminare anche perdendo il messaggio FINE.
-4. Per il confronto col firmware del docente, lascia una scheda con TestSincronia e invia lì `avvia`. HARDUINO segue la durata annunciata (10 s con il test originale). Il cooldown di ogni scheda dipende dal suo firmware. Verifica fisicamente anche l’inoltro e la continuità dopo la perdita dell’origine.
+1. Carica lo sketch su almeno due schede vicine, in vista live e fuori dalla modalità aereo. Chi riceve può essere in qualsiasi stato, anche uovo o Morto. Solo chi propone deve essere nato, avere energia superiore a 80 e la pausa di 4 minuti conclusa.
+2. Apri il Monitor seriale di una sola scheda a 115200 baud. Invia `prova unisono` oppure `u`. Le righe `# unisono` riportano ruolo e sessione, uguale su tutte le schede. Il protocollo è `CreatureLab/unisono_comune.h`, versione 2, sul canale 1 e senza router. È il file del docente, identico in ogni progetto: non si modifica qui. I dispositivi con la versione 1 sono ignorati e appaiono come `altri fw`.
+3. Controlla l’ingresso entro 2 s e il ritorno allo stato precedente. Il SYNC parte subito e si ripete ogni 2 s per tutta la sessione: chi arriva a metà entra nel punto comune, se restano almeno 2 s. Se chi ha aperto esce, dopo 6 s l’orologio passa all’id più basso.
+4. Per il confronto col firmware del docente usa TestSincronia v2. Prova anche l’uscita col dito fermo per 2 s, il rientro con `rientra` e la continuità dopo lo spegnimento dell’origine.
 
 ### Invitare un'altra creatura dal gioco
 
-Dopo cinque battiti corretti, tieni un dito fermo durante Storm per 2,5 s. Lo sciame si raccoglie e manda un invito. Puoi sollevare il dito. Due HARDUINO aggiornati si scambiano offerta e disponibilità prima del SYNC che fa partire gli otto secondi di Unisono. Il mittente aspetta al massimo cinque secondi. Senza risposta si scioglie la raccolta e Storm arriva al termine. Un tap breve conserva la reazione di spavento.
+Dopo cinque battiti corretti, tieni un dito fermo durante Storm per 2,5 s. Lo sciame si raccoglie e cerca compagnia. Puoi sollevare il dito. Appena una creatura v2 di qualsiasi specie è nella stanza, l'Unisono si apre. L'attesa dura al massimo cinque secondi: senza nessuno vicino la raccolta si scioglie e Storm arriva al termine. Un tap breve conserva la reazione di spavento.
 
-Il premio del gioco abilita il richiamo del mittente anche dopo il costo energetico dello Storm. Il cooldown resta attivo. Un ricevitore esterno segue le normali soglie della creatura. Dopo l'incontro avviato dal gioco il mittente torna Sveglio. Il comando seriale `prova unisono` rimane disponibile per il test diretto. Nella preview scegli Storm nel diagramma, tieni premuto sul display e, quando appare l'attesa, usa **Invito a Unisono simulato** per simulare la risposta.
+Il premio del gioco abilita il richiamo del mittente anche dopo il costo energetico dello Storm. La pausa di 4 minuti resta attiva per chi propone. Dopo l'incontro avviato dal gioco il mittente torna Sveglio. Il comando seriale `prova unisono` rimane disponibile per il test diretto. Nella preview scegli Storm nel diagramma, tieni premuto sul display e, quando appare l'attesa, usa **Invito a Unisono simulato** per simulare la risposta.
 
 La voce usa la registrazione SVEGLIO 3 trasposta di un fattore 1,2. Gli otto secondi mono PCM16 a 22.050 Hz sono memorizzati in flash. Le interazioni usano frammenti, Storm li accompagna con richiami e Unisono presenta la frase intera.
 

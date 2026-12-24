@@ -71,7 +71,7 @@ Nella preview, collega il sink al backend esistente. Se renderizzi su Canvas 2D,
 | Storia H* | Ripristina stato e tempo già trascorso, in pausa durante l'interruzione. Se spaventa la fine di Storm, coprire riporta a Sveglio per evitare di ripetere la scelta appena terminata. Entrando in Salute da Malato si parte da Sveglio. |
 | Malattia e scossa | Le transizioni partono da In Salute, come disegnato. In Spaventato, il nutrimento viene rivalutato dalla FSM al ritorno in Salute. A nutrimento zero in Salute, il passaggio a Malato e poi a Morto avviene nello stesso aggiornamento. |
 | Storm | La FSM ha uno stato Storm con due rese. Il chiamante sceglie la variante, espansiva per impostazione predefinita. Solo la transizione da scossa forte applica umore −10. |
-| Unisono | Dura 8 s per impostazione predefinita. Durante l'incontro lo stato Viva è sospeso. La ripresa avviene al termine, poi le condizioni di gioco sono rivalutate al tick successivo. La sincronizzazione tra dispositivi dipende dall'invito e dall'orologio del progetto. |
+| Unisono | Con `radioUnisono` si entra da qualsiasi stato e ci si resta finché la sessione è attiva, al massimo 60 s. Stato, età e bisogni sono sospesi e riprendono all'uscita. La prova locale dura 8 s. La sincronizzazione viene da `unisono_comune.h`; `Creature::followSession` è l'unico punto di collegamento. |
 | Nascita / Affamato / Cooldown / Traccia | Sono fasi visive di Sveglio, con precedenza in quest'ordine. Nascita dura 2 s dall'avvio o dalla rinascita, Affamato richiede 20 ≤ nutrimento < 35, Cooldown dura 3 s dopo Storm → Sveglio e Traccia dura 15 s dalla fine di Unisono. La durata decorre anche quando la fase è nascosta. Puoi cambiare soglia e durate in `Config`. |
 
 ## Verifica

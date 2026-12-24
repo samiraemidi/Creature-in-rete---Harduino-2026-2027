@@ -35,6 +35,7 @@ struct SwarmAudio {
   unsigned phrase=0;
   static constexpr int sampleCount=sizeof(sveglio3)/sizeof(sveglio3[0]);
   int mainCursor=0,fragment=0,fragmentLeft=0,fragmentLength=0;
+  uint32_t sessionMs=0;   // tempo trascorso della sessione di Unisono
   float gather=0, swell=0, fraction=0, distanceGain=1;
   bool chewing=false;
   int nextBite=0;
@@ -272,6 +273,12 @@ struct SwarmAudio {
       if(anxious)atmosphere=feedback=previous=Bell{};
       if(!sick)cryLeft=0;
       mainCursor=0;fraction=0;repeat=1;phrase=0;
+      if(state==State::Unisono){
+        // Chi entra a metà riprende la frase e il respiro dal punto comune.
+        mainCursor=int(uint64_t(sessionMs)*rate/1000%sampleCount);
+        swell=float(sessionMs%2000)*.0015f;swell-=int(swell);
+        chorusPhase=float(sessionMs%4000)*.00075f;chorusPhase-=int(chorusPhase);
+      }
       bend=dry=1;phase=512;
       if(state!=State::Unisono)accent=0;
       if(animated){feedback=previous=atmosphere=Bell{};fragmentLeft=0;}

@@ -10,14 +10,14 @@ Il suo firmware resta invariato. Invia `i` per le informazioni, `sd` per la list
 
 1. Invia `stato sveglio`, poi `debug`. Attendi la riga [DEBUG FINE]. Copia tutte le righe a partire da [DEBUG INIZIO] e indica quale scheda usi, che cosa senti e in quale momento noti scatti.
 2. Ripeti con `stato storm`. Per confrontare i suoni prova `sd off` e poi `sd on`. Il volume generale si modifica con + e - e viene salvato. I comandi 1, 2 e 3 provano separatamente 550, 1000 e 1600 Hz. Usa un volume iniziale basso.
-3. Per la rete accendi entrambe le unità in Sveglio, fuori dalla modalità aereo, con energia maggiore di 80 e cooldown scaduto. Invia `radio`, poi `debug` e subito `prova unisono` da una sola unità. Durante l’incontro invia `radio` per leggere la sessione e quanti altri partecipanti risultano annunciati. Verifica visivamente che anche l’altra scheda partecipi. L’avvio su una sola scheda non dimostra sincronizzazione. Anche `stato unisono` può avviare la radio. Per una prova isolata usa la modalità aereo.
+3. Per la rete accendi entrambe le unità fuori dalla modalità aereo. Chi propone deve essere nato, con energia maggiore di 80 e pausa conclusa; chi riceve può essere in qualsiasi stato. Invia `radio`, poi `debug` e subito `prova unisono` da una sola unità. Durante l’incontro invia `radio` per leggere la sessione e quanti altri partecipanti risultano annunciati. Verifica visivamente che anche l’altra scheda partecipi. L’avvio su una sola scheda non dimostra sincronizzazione. `stato unisono` è una prova locale di 8 s, senza radio.
 4. `d` apre la diagnostica visiva, `f` il fotogramma fisso e `l` torna al live. `?` elenca i comandi. Evita `b` durante una misura: il benchmark compie lavoro extra e fa avanzare l’audio.
 
 ## Interpretare i dati
 
-- [STAT] riporta i fotogrammi disegnati al secondo e i tempi medi/massimi in microsecondi per aggiornamento, disegno e trasferimento al display. Una tendina immobile può portare gli fps a zero. Il ciclo live punta a circa 30 fps (33 ms).
+- [STAT] riporta i fotogrammi disegnati al secondo e i tempi medi/massimi in microsecondi per aggiornamento, disegno e trasferimento al display. Una tendina immobile può portare gli fps a zero. Il ciclo live punta a circa 30 fps (33 ms). `lcd` è il tempo che il ciclo spende per confrontare, copiare e aspettare il display; `invio` è la durata dell’ultimo trasferimento, svolto in parallelo.
 - [DEBUG FINE] conta soltanto l’intervallo misurato. Interruzioni, invii respinti e campioni al limite dovrebbero restare a zero. Il picco PCM precede il volume dello speaker. Questi dati non misurano il suono nell’aria. [SD] vuoti conta gli esaurimenti del buffer dalla partenza. Il comando `sd` elenca i gruppi, `suona sveglio` forza un gruppo fino al cambio stato o a `sd on`, `k` regola il livello dei brani.
-- [RADIO] riporta stato radio, canale, energia, tempo residuo di attesa in ms e partecipanti recenti. Confronta gli ID delle schede, che devono essere diversi.
+- [RADIO] riporta stato radio, canale, vicini, sessione, pacchetti ricevuti e scartati e le condizioni per proporre. Se `scartati` cresce c’è un dispositivo con un altro protocollo. Confronta gli ID delle schede, che devono essere diversi: con `ID DOPPIO` fissane uno con `#define UNISONO_ID n` prima dell’include.
 
 ## microSD
 

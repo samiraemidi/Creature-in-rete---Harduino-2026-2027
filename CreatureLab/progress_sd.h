@@ -23,15 +23,17 @@ struct Record {
     generation=c.core.generation();
     State st=c.core.state();
     age=c.core.stateAge(c.now);
+    // In una sessione radio si salva lo stato sospeso: un uovo resta uovo, Morto resta Morto.
+    if(c.core.sospesa()){st=c.core.statoSospeso();age=c.core.etaSospesa();}
     if(st==State::GiocoFisico||st==State::Storm||st==State::Unisono){
       st=c.food<=20?State::Malato:c.mood<20?State::Annoiato:State::Sveglio;age=0;
     }
     state=uint32_t(st);taps=c.core.cracks();calm=c.core.soothed();
-    if(st==State::Nascita)age=c.now-c.core.lastCrack();
+    if(st==State::Nascita)age=c.now-c.core.lastCrack()-c.core.sospesaDa(c.now);
     motion=st==State::Malato&&age>c.collisionPauseMs?age-c.collisionPauseMs:0;
     food=c.food;energy=c.energy;mood=c.mood;social=c.social;
     wins=c.rewardDots/5;stage=c.rhythm.stage;storms=c.stormIndex;
-    flags=c.germoglio|(c.inherited<<1)|(c.earlyWake<<2);
+    flags=c.germoglio|(c.inherited<<1)|(c.earlyWake<<2)|(uint32_t(c.lostDots)<<3);
     foodClock=c.foodClock;energyClock=c.energyClock;moodClock=c.boredomClock;
     socialClock=c.solitudeClock;cooldown=c.core.incontroRestante(c.now,c.input.cooldownIncontroMs);
   }
@@ -41,6 +43,7 @@ struct Record {
     c.food=food;c.energy=energy;c.mood=mood;c.social=social;
     c.restoreWins(wins);c.rhythm.stage=stage;c.stormIndex=storms;
     c.germoglio=flags&1;c.inherited=flags&2;c.earlyWake=flags&4;
+    if(int(flags>>3)<c.rewardDots)c.lostDots=flags>>3;
     c.foodClock=foodClock;c.energyClock=energyClock;c.boredomClock=moodClock;c.solitudeClock=socialClock;
     c.resting=100-energy;c.transitionAt=now-age;
     if(State(state)==State::Malato){c.collisionPauseMs=age-motion;c.impactClock=motion;}
@@ -71,6 +74,7 @@ struct Journal {
   void tick(lab::Creature& c,lab::ControlCenter& p){
     if(p.resetStorage){
       p.resetStorage=false;
+      if(phase){file.close();phase=0;}
       Record fresh;fresh.capture(c);
       // Sostituisci anche la copia di sicurezza, conservando preferenze e WAV.
       if(!ready||!store(fresh,p,c.now)||!store(fresh,p,c.now)){
@@ -79,27 +83,51 @@ struct Journal {
       }else Serial.println("[VITA] reset verificato su entrambe le copie");
       return;
     }
+    if(phase){advance(p,c.now);return;}
     if(!ready||!p.saveEnabled)return;
     uint32_t now=c.now;
     if(now-attempt<(p.saveError?10000u:1200u))return;
     Record r;r.capture(c);
-    bool event=r.state!=last.state||r.food!=last.food||r.wins!=last.wins||r.taps!=last.taps||
-      r.generation!=last.generation||r.energy!=last.energy||r.social!=last.social||
-      r.calm!=last.calm||r.mood!=last.mood||r.stage!=last.stage||r.flags!=last.flags;
-    if(!event&&last.seq&&(!c.hasHatched()||now-savedAt<30000))return;
-    store(r,p,now);
+    // I passaggi importanti si salvano subito. I bisogni cambiano di continuo
+    // (da malata ogni 4 s): si raccolgono e si salvano al massimo ogni 10 s.
+    const bool event=!last.seq||r.state!=last.state||r.wins!=last.wins||r.taps!=last.taps||
+      r.generation!=last.generation||r.calm!=last.calm||r.stage!=last.stage||(r.flags&7)!=(last.flags&7);
+    const bool needs=r.food!=last.food||r.energy!=last.energy||r.social!=last.social||r.mood!=last.mood;
+    if(!event&&!(needs&&now-savedAt>=10000)&&
+       (!c.hasHatched()||c.core.sospesa()||now-savedAt<30000))return;
+    start(r,now);
   }
-  bool store(Record r,lab::ControlCenter& p,uint32_t now){
-    attempt=now;r.seq=last.seq+1;r.check=r.checksum();
-    File f=SD.open(path(r.seq),FILE_WRITE);
-    bool ok=f&&f.write((const uint8_t*)&r,sizeof r)==sizeof r;
-    if(f){f.flush();f.close();}
-    Record verify;
-    ok=ok&&read(r.seq,verify)&&verify.seq==r.seq&&verify.check==r.check;
-    p.saveError=!ok;
-    if(ok){last=r;savedAt=now;}
-    else Serial.println("[VITA] scrittura non verificata, conservata la copia precedente");
-    return ok;
+  // Una scrittura completa blocca il ciclo per quasi 50 ms. Divisa in passi, uno per
+  // fotogramma, non si vede. Finché la verifica non riesce resta valida l'altra copia.
+  int phase=0;
+  Record pending;
+  File file;
+  bool good=false;
+  void start(const Record& r,uint32_t now){
+    pending=r;attempt=now;pending.seq=last.seq+1;pending.check=pending.checksum();
+    good=true;phase=1;
+  }
+  void advance(lab::ControlCenter& p,uint32_t now){
+    BusLock bus;   // il display può essere a metà di un fotogramma
+    switch(phase++){
+      case 1: file=SD.open(path(pending.seq),FILE_WRITE);good=bool(file);break;
+      case 2: good=good&&file.write((const uint8_t*)&pending,sizeof pending)==sizeof pending;break;
+      case 3: if(file)file.flush();break;
+      case 4: if(file)file.close();break;
+      default: {
+        phase=0;
+        Record verify;
+        good=good&&read(pending.seq,verify)&&verify.seq==pending.seq&&verify.check==pending.check;
+        p.saveError=!good;
+        if(good){last=pending;savedAt=now;}
+        else Serial.println("[VITA] scrittura non verificata, conservata la copia precedente");
+      }
+    }
+  }
+  bool store(const Record& r,lab::ControlCenter& p,uint32_t now){
+    start(r,now);
+    while(phase)advance(p,now);
+    return good;
   }
 };
 }

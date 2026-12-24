@@ -174,7 +174,7 @@ footer{margin-top:8px;font-size:11px}
       <section aria-label="Telemetria dei gesti" style="display:block"><h3>Gesti e tempi attivi</h3><output id="gesture-meter"></output></section>
       <details class="monitor-rules" open>
         <summary>Condizioni delle transizioni</summary>
-        <p>Trascina dal bordo superiore. Scorri a sinistra per modificare i valori trascinando le barre o con i tasti − e +, poi ancora a sinistra per provare uno stato. La memoria su microSD è disponibile sul CoreS3. L’Unisono del menu è una prova locale.</p>
+        <p>Trascina dal bordo superiore. Scorri a sinistra per modificare i valori trascinando le barre o con i tasti − e +, poi ancora a sinistra per provare uno stato. La memoria su microSD è disponibile sul CoreS3. L’Unisono del menu è una prova locale di 8 s.</p>
         <ul>
           <li>Sveglio o Annoiato → Gioco fisico con Gioco ed energia &gt; 30. Gioco fisico → Storm al quinto battito corretto consecutivo, senza un’attesa aggiuntiva. Il cuore attende il primo battito a tempo. Dopo 10 s senza tap né scosse leggere torna Sveglio.</li>
           <li>La voce si fa più scura con umore basso e più instabile con poca energia. La socialità aumenta l’eco. Sotto 50 di nutrimento si sente un brontolio intermittente che si attenua durante il pasto.</li>
@@ -185,8 +185,8 @@ footer{margin-top:8px;font-size:11px}
           <li>Con nutrimento ≤20 entra in Malato. A ogni urto si perde un punto di nutrimento. L’ultimo resta fino al limite di un’ora. Tieni il dito fermo fino a 21 per curarlo. Dopo un’ora di malattia continua lo sciame muore. Una scossa dopo la morte riavvia la nascita.</li>
           <li>Una carezza richiede uno spostamento di oltre 40 pixel complessivi sui due assi e un contatto di almeno 270 ms. Viene riconosciuta al rilascio, sia nella preview sia sul CoreS3. Il pulsante Carezza simula il gesto completo. Una carezza circolare vale anche tornando al punto di partenza. Un dito fermo attira i pallini nel primo secondo.</li>
           <li>Il primo ritmo è regolare (1,08 s). Dopo ogni vittoria cambia, fino ad alternare colpi lunghi e brevi. La tolleranza iniziale è ±240 ms, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. La vittoria colora fino a 5 pallini del colore giocato (massimo 300 individui).</li>
-          <li>A ogni nascita il conteggio dei colori riparte da zero. Il gioco cambia il colore dei pallini. Per aumentarne il numero tieni il dito fermo da Sveglio. La copertura fisica richiede 0,9 s di prossimità. Togliendo la mano il sonno continua. In Storm il colore del turno domina la nube insieme ai colori già acquisiti e rientra dal secondo 13 al 16. In Unisono tre masse pulsano ogni due battiti a 90 bpm; il cooldown iniziale è 4 minuti. Il tocco attiva o silenzia il suono.</li>
-          <li>Alla nascita e dopo la rinascita, tocca tre volte l’uovo oppure scuotilo una volta. Lo sciame ricopre e mangia i granuli caduti sul bordo inferiore e diventa Sveglio. In Morto scuoti una volta per far tornare l’uovo. L’invito esterno è simulato. Richiede energia &gt; 80 e cooldown scaduto. Unisono dura 8 s iniziali, poi riprende lo stato precedente.</li>
+          <li>A ogni nascita il conteggio dei colori riparte da zero. Il gioco cambia il colore dei pallini. Per aumentarne il numero tieni il dito fermo da Sveglio. La copertura fisica richiede 0,9 s di prossimità. Togliendo la mano il sonno continua. In Storm il colore del turno domina la nube insieme ai colori già acquisiti e rientra dal secondo 13 al 16. In Unisono tre masse pulsano ogni due battiti a 90 bpm; dopo un incontro servono 4 minuti per proporne un altro, mai per accettarlo. Il tocco breve attiva o silenzia il suono, il dito fermo per 2 s fa uscire solo questa creatura.</li>
+          <li>Alla nascita e dopo la rinascita, tocca tre volte l’uovo oppure scuotilo una volta. Lo sciame ricopre e mangia i granuli caduti sul bordo inferiore e diventa Sveglio. In Morto scuoti una volta per far tornare l’uovo. L’invito esterno è simulato. È accettato da qualsiasi stato, senza soglie. Unisono dura al massimo 60 s con i bisogni sospesi, poi riprende lo stato precedente. Per 10 s dopo l’uscita i nuovi inviti sono ignorati.</li>
         </ul>
       </details>
     </div>
@@ -239,7 +239,7 @@ footer{margin-top:8px;font-size:11px}
       if(state===0)return;
       if(state===4){practice.param(2,12);practice.step(practiceTime);return;}
       if(state===7){practice.param(0,20);practice.step(practiceTime);practiceTime+=practice.get(60);practice.step(practiceTime);return;}
-      if(state===8){practice.param(1,100);practice.gesture(7);practice.step(practiceTime);return;}
+      if(state===8){practice.gesture(7);practice.step(practiceTime);return;}
       if(state===6){practice.param(0,20);practice.step(practiceTime);return;}
       if(state===3||state===5){practice.gesture(state===3?3:1);practice.step(practiceTime);return;}
       practice.gesture(6); practice.step(practiceTime);
@@ -413,7 +413,7 @@ footer{margin-top:8px;font-size:11px}
     const phases=['Quiete','Gesto','Eco','Pausa','Esito','Fuori programma · ascolto','Fuori programma · ripetizione'];
     const outcomes=['—','Eco corretto','Fuori tempo · serie azzerata','Pausa interrotta','Battito mancato · serie azzerata','Ciclo riuscito'];
     const stages=['Nascita','Impulso','Intelletto','Nirvana'];
-    const invites=['','Invito accettato','Invito respinto: energia insufficiente','Invito respinto: cooldown'];
+    const invites=['','Ultimo invito accettato','Invito ignorato: riposo di 10 s dopo l’uscita'];
     const audioSwitch=find('audio-enable');
     let audio=null, masterGain=null, nextAudioTime=0;
     const volume=find('sound-volume');
@@ -477,7 +477,7 @@ footer{margin-top:8px;font-size:11px}
     find('mature-peer').onchange=event=>w.param(38,+event.target.checked);
     for(const [id,label,min,max,step,factor] of [
       [33,'Tolleranza eco (ms)',30,450,10,1],
-      [36,'Durata Unisono (s)',3,60,1,1000],[37,'Cooldown Unisono (min)',3,5,.1,60000],
+      [36,'Durata Unisono (s)',3,60,1,1000],[37,'Pausa prima di proporre (min)',3,5,.1,60000],
       [49,'Energia minima per iniziare il gioco',0,100,1,1],
     ]){
       const row=document.createElement('label');
@@ -496,11 +496,11 @@ footer{margin-top:8px;font-size:11px}
       write('rhythm-phase',(phase===2?'Segui il cuore con un tap o una scossa leggera':phases[phase])+' · '+outcomes[w.get(24)]);
       write('rhythm-pattern',phase===2 ? 'Livello '+(1+w.get(52)/5)+' · '+[0,1,2,3].map(i=>i===w.get(97)?'['+w.get(93+i)+']':w.get(93+i)).join(' / ')+' ms · ultimo intervallo '+(w.get(28)||'—')+' ms' : phase ? 'Motivo '+w.get(25)+' / '+w.get(26)+' ms · accento '+w.get(46)+
         ' · rilevati '+(w.get(27)||'—')+' / '+(w.get(28)||'—')+' ms' : (w.core_state()===1?'Tocca il display o scuoti a ogni pulsazione.':'Avvia Gioco oppure fai tre scosse leggere.'));
-      write('rhythm-progress',stages[w.get(29)]+' · '+(1+w.get(29))+(w.get(29)?' nodi':' nodo')+' · battiti '+w.get(30)+'/'+w.get(71)+' · pallini colorati '+w.get(52)+
+      write('rhythm-progress',stages[w.get(29)]+' · '+(1+w.get(29))+(w.get(29)?' nodi':' nodo')+' · battiti '+w.get(30)+'/'+w.get(71)+' · pallini colorati '+w.get(101)+
         (phase===3?' · pausa '+(w.get(31)/1000).toFixed(1)+' s':''));
       const cooldown=w.get(42), source=w.get(43);
       write('encounter-reading',(w.core_state()===8?(source===1?'Unisono interno':'Unisono esterno simulato'):(invites[w.get(44)]||'Inviti locali simulati'))+
-        (cooldown?' · cooldown '+Math.ceil(cooldown/1000)+' s':'')+(w.get(45)?' · Germoglio':''));
+        (cooldown?' · pausa per proporre '+Math.ceil(cooldown/1000)+' s':'')+(w.get(45)?' · Germoglio':''));
       showAudio(!w.get(39));
       if(!audio||audio.state!=='running'||!audioSwitch.checked||view.value!=='live'||
          (paused&&inspectedState===null))return;
@@ -694,7 +694,7 @@ footer{margin-top:8px;font-size:11px}
         ? ' · Tocchi sulla bolla '+displayed.get(21)+'/'+displayed.get(51) : '';
       write('core-status',status+eggStatus);
       const st=displayed.core_state(), remaining=ms=>Math.ceil(ms/1000)+' s';
-      const expected=['Tocca il pallino colorato più grande per giocare','Segui il cuore con un tap o una scossa leggera','Tap breve per spaventare · tieni premuto 2,5 s per invitare in Unisono','Tocca per svegliare','Invita lo sciame al gioco','Accarezza per richiamare un gruppo','Tieni il dito fermo fino a 21 pallini','Scuoti per far tornare l’uovo','Tocca per attivare o silenziare il suono','Tocca la bolla','Tocca tre volte o scuoti una volta per la schiusa'];
+      const expected=['Tocca il pallino colorato più grande per giocare','Segui il cuore con un tap o una scossa leggera','Tap breve per spaventare · tieni premuto 2,5 s per invitare in Unisono','Tocca per svegliare','Invita lo sciame al gioco','Accarezza per richiamare un gruppo','Tieni il dito fermo fino a 21 pallini','Scuoti per far tornare l’uovo','Tocca per il suono · tieni fermo 2 s per uscire','Tocca la bolla','Tocca tre volte o scuoti una volta per la schiusa'];
       const signals=[expected[st],'Ultimo gesto: '+(gestures[displayed.get(59)]||'nessuno')];
       if(st===0||st===4)signals.push('Invito '+['arancione','giallo','verde','azzurro','rosa','viola'][displayed.get(72)],'Tap '+displayed.get(56)+'/3 · massimo 800 ms tra i tocchi · arretramento '+Math.round(100*displayed.get(78))+'%');
       if(st===2&&displayed.get(81))signals.push('In attesa di risposta · usa Invito a Unisono simulato per rispondere');

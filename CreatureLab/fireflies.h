@@ -90,16 +90,25 @@ inline Point hatching(int i,float t,Point awake){
     return between(feeding,awake,lift);
 }
 // Posizioni locali. Ogni individuo conserva gli stessi semi durante l'intera scena.
-inline Point cloud(int i,float t){
+// Tutto ciò che nella nube dipende solo dal tempo: una volta per fotogramma.
+struct CloudFrame {
+    float t,breathe,x,y,cs[3],sn[3];
+    explicit CloudFrame(float time):t(time),breathe(1+.09f*wave(Tau*time/1.5f)),
+        x(16*wave(.27f*time)),y(10*wave(.31f*time+.8f)){
+        for(int k=0;k<3;++k){
+            const float heading=.18f*t+2.1f*k;
+            cs[k]=wave(heading+Tau/4);sn[k]=wave(heading);
+        }
+    }
+};
+inline Point cloud(int i,const CloudFrame &f){
     const float a=Tau*unit(i,2), r=unit(i,8), layer=i%5<3?1.30f:1.f;
     float x=82*r*layer*wave(a+Tau/4), y=68*r*layer*wave(a);
-    const float breathe=1+.09f*wave(Tau*t/1.5f);
     for(int k=0;k<3;++k){
-        const float heading=.18f*t+2.1f*k;
-        const float flow=12*wave(.024f*x+.033f*y+.7f*t+1.9f*k);
-        x+=flow*wave(heading+Tau/4);y+=flow*wave(heading);
+        const float flow=12*wave(.024f*x+.033f*y+.7f*f.t+1.9f*k);
+        x+=flow*f.cs[k];y+=flow*f.sn[k];
     }
-    return {x*breathe+16*wave(.27f*t),y*breathe+10*wave(.31f*t+.8f)};
+    return {x*f.breathe+f.x,y*f.breathe+f.y};
 }
 inline Point massCenter(int group,float t){
     return {folded(73*group+t*(54+7*group),159),folded(48*group-t*(41+9*group),119)};

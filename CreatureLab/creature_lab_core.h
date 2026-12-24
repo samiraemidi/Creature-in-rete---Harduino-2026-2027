@@ -27,7 +27,6 @@ struct Input {
     bool scossaForte = false; // Impulso
     bool coperto = false;    // Livello
     bool premuto = false;    // Livello
-    bool invito = false;    // Impulso
     bool soffio = false;
     float soffioMs = 0;
     bool sleepFright=false;
@@ -35,7 +34,10 @@ struct Input {
     static constexpr uint32_t stormMs = 16000;
     static constexpr uint32_t durataIncontroLocale=8000;
     uint32_t incontroMs = durataIncontroLocale;
-    bool orologioRadio=false;
+    // UNISONO COMUNE: livello, vero finché la radio è in una sessione. Porta in Unisono
+    // da qualsiasi stato e senza condizioni; quando torna falso si riprende da dov'era.
+    bool radioUnisono=false;
+    int bpm=90;
     bool richiamoStorm=false, trattieniStorm=false;
     uint32_t tempoSessioneMs=0;
     uint32_t cooldownIncontroMs = 240000;
@@ -104,12 +106,39 @@ public:
         return incontroCooldown_&&age<duration?duration-age:0;
     }
     int ingressoUnisono() const { return ingressoUnisono_; }
-    int esitoInvito() const { return esitoInvito_; }
+    // Stato ed età conservati durante la sessione radio (servono anche al salvataggio).
+    bool sospesa() const {return radio_;}
+    State statoSospeso() const {return viva_.state;}
+    uint32_t etaSospesa() const {return viva_.age;}
+    uint32_t sospesaDa(uint32_t now) const {return radio_?now-radioAt_:0;}
 
     Effects update(uint32_t now, const Input& in) {
         Effects effects;
         if(in.forzaStato){force(in.statoForzato,now,in);return effects;}
-        if(state_==State::Unisono&&in.orologioRadio)entered_=now-in.tempoSessioneMs;
+        // UNISONO COMUNE, regole 1, 2, 6 e 7: qui comanda solo la radio. Uovo, Dorme, Malato,
+        // Spaventato e Morto compresi. Energia e pausa valgono per proporre, mai per accettare.
+        if(in.radioUnisono){
+            if(!radio_){
+                radio_=true;radioAt_=now;
+                if(state_!=State::Unisono){
+                    const bool interno=state_==State::Storm&&in.richiamoStorm;
+                    viva_=interno?History{State::Sveglio,0}:History{state_,now-entered_};
+                    ingressoUnisono_=interno?1:2;
+                    state_=State::Unisono;
+                }
+            }
+            entered_=now-in.tempoSessioneMs;
+            return effects;
+        }
+        if(radio_){
+            // Il tempo della sessione non conta per la vita: schiusa, malattia e calma riprendono.
+            radio_=false;
+            crackAt_+=now-radioAt_;
+            state_=viva_.state;entered_=now-viva_.age;
+            incontroTerminato_=now;incontroCooldown_=true;
+            trace_=false;traceAt_=now;
+            return effects;
+        }
         const uint32_t age = now - entered_;
         if (state_ == State::Morto) {
             if (in.shaken) {
@@ -160,19 +189,6 @@ public:
             if (in.scossaForte) {
                 saveHealthy(now);
                 enter(State::Spaventato, now);
-                return effects;
-            }
-        }
-
-        if (in.invito) {
-            const bool interno=state_==State::Storm&&in.richiamoStorm;
-            if (!interno&&in.energia <= in.sogliaEnergiaUnisono) esitoInvito_=2;
-            else if (incontroRestante(now,in.cooldownIncontroMs)) esitoInvito_=3;
-            else {
-                viva_ = interno?History{State::Sveglio,0}:History{state_,age};
-                ingressoUnisono_=interno?1:2;
-                esitoInvito_=1;
-                enter(State::Unisono, in.orologioRadio?now-in.tempoSessioneMs:now);
                 return effects;
             }
         }
@@ -260,12 +276,13 @@ private:
 
     // Salta direttamente a uno stato (debug da seriale), saltando le condizioni d'ingresso.
     void force(State state, uint32_t now, const Input& in) {
+        radio_=false;
         if(state==State::Nessuno||state==State::Nascita){reset(now,generation_);return;}
         if(cracks_<hatchTouches){cracks_=hatchTouches;crackAt_=now-hatchMs;birthAt_=now;}
         if(healthy(state_))saveHealthy(now);
         if(state==State::Unisono){
             viva_=healthy(state_)?History{state_,now-entered_}:History{State::Sveglio,0};
-            ingressoUnisono_=2;esitoInvito_=1;
+            ingressoUnisono_=2;
         }
         if(state==State::Storm)storm_=in.storm;
         ignoreCover_=in.coperto;
@@ -297,7 +314,8 @@ private:
     uint32_t incontroTerminato_ = 0;
     bool incontroCooldown_ = false;
     int ingressoUnisono_ = 0;
-    int esitoInvito_ = 0;
+    bool radio_ = false;
+    uint32_t radioAt_ = 0;
     bool ignoreCover_=false;
     bool birth_ = true;
     bool cooldown_ = false;

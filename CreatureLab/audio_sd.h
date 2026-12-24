@@ -25,7 +25,16 @@ struct SoundCard {
     if(!ring)ring=(int16_t*)ps_malloc(capacity*sizeof(int16_t));
     if(!ring){Serial.println("[SD] PSRAM non disponibile, sintesi interna");return;}
     SPI.begin(36,35,37,4);
-    mounted=SD.begin(4,SPI,25000000);
+    // Dopo un riavvio la scheda può essere ancora occupata: un solo tentativo
+    // farebbe ripartire la creatura dall'uovo, senza salvataggi.
+    for(int attempt=0;attempt<2&&!mounted;++attempt){
+      if(attempt){
+        SD.end();
+        M5.Power.Axp2101.setALDO4(0);delay(120);      // alimentazione della microSD
+        M5.Power.Axp2101.setALDO4(3300);delay(150);
+      }
+      mounted=SD.begin(4,SPI,25000000);
+    }
     if(!mounted){Serial.println("[SD] assente, sintesi interna");return;}
     if(!SD.exists("/harduino"))SD.mkdir("/harduino");
     File dir=SD.open("/harduino");
@@ -77,12 +86,14 @@ struct SoundCard {
     // La SD resta disponibile per l’ascolto manuale. Nessun WAV automatico.
     const int goal=enabled&&live?manual:-1;
     if(goal!=group){
+      BusLock bus;
       track.close();left=0;current[0]=0;
       AudioLock lock;group=goal;head=tail=0;fraction=0;ratio=1;primed=false;
     }
     if(group<0||!files[group])return;
     const unsigned end=head.load(),queued=end-tail.load();
     if(queued>capacity/2)return;
+    BusLock bus;
     if(!left && !openTrack())return;
     unsigned n=capacity-(end&mask);
     if(n>4096)n=4096;

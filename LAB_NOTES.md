@@ -287,3 +287,63 @@ Nella tendina il tasto rosso Nascita apre la quarta pagina. Il tempo della parti
 Il costo fisso di −10 nutrimento e −20 energia portava a Malato partendo da nutrimento 30 e a Dorme partendo da energia 45. Ora si consuma solo ciò che supera nutrimento 25 ed energia 35. Lontano dalle soglie il costo è invariato e l’umore sale sempre di 10. Se un valore è già sotto il minimo resta com’è. I consumi ordinari continuano: chi gioca molto vicino alle soglie può ammalarsi o stancarsi poco dopo per il passare del tempo.
 
 I minimi 25 e 35 sono valori iniziali da provare con le persone. Test `c++ -std=c++17 tests/victory_cost.cpp -o /tmp/harduino-vittoria && /tmp/harduino-vittoria`: gioca cinque centri e attende la fine di Storm con nutrimento da 22 a 100 ed energia da 31 a 100. Superato su computer, fallisce con la regola precedente. Da provare sul CoreS3.
+
+
+## 24 dicembre 2026 · Unisono comune v2
+
+HARDUINO usava il protocollo v1, ignorato dai dispositivi aggiornati della classe. Ora include `unisono_comune.h` v2, identico al file del docente. L’adattamento dell’11 dicembre (`harduino_v2.zip` nel Drive del corso) partiva da una versione precedente: ne è stata ripresa la sola logica radio.
+
+Si accetta da ogni stato, senza soglie. Energia e pausa di 4 minuti valgono solo per proporre. Lo Storm apre la sessione solo se sente un vicino entro 5 s. Battito, frase sonora e disegno partono dal tempo comune, anche per chi entra a metà.
+
+Differenze rispetto all’adattamento dell’11 dicembre:
+
+- Il dito che raccoglie lo Storm resta spesso appoggiato oltre i 2 s. Conta come uscita solo un tocco iniziato a Unisono già in corso.
+- I bisogni sono fermi. Al ritorno riprendono la schiusa dell’uovo, i gruppi già calmati e il ritmo della malattia.
+- Un salvataggio durante l’incontro conserva lo stato sospeso: un uovo non nasce e Morto non resuscita al riavvio.
+- Uno stato scelto a mano fa uscire la creatura dalla sessione.
+
+Test `c++ -std=c++17 tests/unisono_v2.cpp -o /tmp/harduino-unisono && /tmp/harduino-unisono`, superato con i tre precedenti. Il firmware compila. Il test usa una sessione simulata e non esercita la radio.
+
+Da provare: ingresso entro 2 s fra due CoreS3 e con le altre specie, uscita col dito, rientro, continuità senza origine. Nei log dell’11 dicembre l’Unisono girava a circa 13 fps. I tre crash registrati prima delle 15:53 di quel giorno sono coerenti con lo stack sforato dal riverbero, già corretto in `swarm_audio.h`: i due log successivi non ne contengono. Codice specie 5 da confermare con il docente. Il rientro è possibile solo da seriale.
+
+### Prova su un CoreS3, 24 dicembre 2026
+
+Scheda 68:EE:8F:D8:2B:68, firmware Unisono v2 caricato da questo ramo. Partita ripresa dalla microSD, nessun crash in circa 4 minuti di prove.
+
+| Stato | Fotogrammi al secondo | Disegno | Invio al display |
+|---|---|---|---|
+| Sveglio, Dorme | circa 30 | 5–7 ms | 13–22 ms |
+| Gioco | circa 28 | 7 ms | 21 ms |
+| Storm | 15–18 | 16–23 ms | 31–42 ms |
+| Unisono | circa 13 | 29 ms | 41 ms |
+
+Audio: nessuna interruzione, nessun invio respinto e nessun campione al limite. Unisono radio senza altre schede: 60 s, poi ritorno a Sveglio e 10 s di riposo. Memoria interna libera minima 18 KB.
+
+Annoiato, Malato, Morto e uovo non sono stati forzati per conservare la partita. L’energia è stata portata a 85 con il comando `e`. Restano da provare la sincronizzazione fra due schede, l’uscita col dito e l’ascolto a orecchio.
+
+### Unisono e Storm più fluidi
+
+Prima loop() disegnava e poi aspettava l’invio al display. Ora copia i rettangoli cambiati in PSRAM e riparte a disegnare, mentre un task sul core 0 li invia. Il task ha priorità sotto l’audio e non supera mai le fasce già copiate. Il confronto fra fotogrammi usa un’impronta a 32 bit al posto del CRC a byte. Lo sketch è compilato con O2.
+
+| Stato, stesso CoreS3 | Prima | Dopo |
+|---|---|---|
+| Unisono | circa 13 fps | circa 23 fps |
+| Storm | 15–18 fps | circa 29 fps |
+| Altri stati provati | 28–30 fps | circa 30 fps |
+
+Con più nutrimento i pallini sono di più e il disegno rallenta: a 100 l’Unisono sarà sotto il valore misurato (nutrimento 38–55). Con un brano della microSD in ascolto manuale scende a circa 20.
+
+Display e microSD condividono i fili: chi legge o scrive sulla SD deve tenere `BusLock`, sempre prima di `AudioLock`. In Unisono non ci sono salvataggi periodici, perché i valori sono fermi. Provati Storm con brani e salvataggi, cambio volume e Unisono radio di 60 s: nessun crash, nessuna interruzione audio, salvataggi senza errori. Memoria interna libera minima 12 KB durante l’ascolto dei brani, circa 17 KB altrimenti. L’immagine va controllata a occhio.
+
+### Rallentamenti e lampo rosso, 24 dicembre 2026
+
+- **Salvataggi.** Ogni scrittura sulla microSD fermava il ciclo per quasi 50 ms (misurati 48–50 ms sul CoreS3). Da malata il nutrimento cala ogni 4 s, quindi lo scatto si ripeteva di continuo; negli altri stati seguiva umore, energia e pasti. Ora la scrittura è divisa in cinque passi, uno per fotogramma. Stato, vittorie, schiusa e calma si salvano subito; i bisogni al massimo ogni 10 s. Se si spegne a metà resta valida l’altra copia.
+- **Dito fermo.** L’alone attorno al dito usa pixel interi: stesso aspetto, meno calcoli.
+- **Lampo rosso.** In Malato ogni tocco colora di rosso tutto lo sciame per circa un terzo di secondo.
+- **Pallini colorati.** Da malata si perdono per primi, dal più vecchio, tre alla volta. Il cibo restituisce solo pallini bianchi. Finché ne resta uno le vittorie restano; persi tutti, vittorie e difficoltà ripartono da zero. I colorati persi si salvano nei bit liberi di `flags`. Prova: `tests/lost_colors.cpp`.
+- **Uovo.** La membrana impiegava circa 40 ms a fotogramma (21 fps). Ora calcola un punto ogni tre e interpola: 27 ms, 30 fps sul CoreS3. Scarto massimo rispetto a prima: 10 livelli su 63, in pochi pixel.
+- **microSD all’avvio.** Un secondo tentativo, dopo aver tolto e ridato corrente alla scheda, evita che un montaggio fallito faccia ripartire dall’uovo.
+- Misure sul CoreS3 senza microSD: Uovo, Sveglio, Annoiato, Gioco, Storm, Dorme, Spaventato e Malato (anche col dito fermo) a circa 30 fps, Unisono a circa 27, zero interruzioni audio. Nutrimento a 21 in quasi tutte le prove: con più pallini Storm e Unisono costano di più (prima, a 38–55, Unisono era a circa 23). Nascita e Morto non misurati. Con la microSD inserita ogni passo di salvataggio dura al massimo 9,5 ms (prima 48–50 in un colpo solo) e gli fps restano a 30. A nutrimento 99 Storm scende a circa 23 fps: il disegno di 2048 pallini richiede 30 ms (poi migliorato, vedi sotto). Unisono a nutrimento pieno non misurato.
+- **Pulsante Dorme.** Tenendo il CoreS3 inclinato, Dorme diventava subito Spaventato: contava l’inclinazione assoluta. Ora conta quanto cambia la posa durante il sonno. Nei primi 3 s la posa si assesta liberamente; poi appoggiarla non la spaventa, rovesciarla di colpo sì. Il seriale scrive il motivo con `[SONNO]`. Prova: `tests/sleep_pose.cpp`.
+- **microSD non rilevata.** Anche uno sketch minimo non la trova a 25, 4 e 0,4 MHz, con alimentazione attiva. Risolto togliendo e reinserendo la scheda a dispositivo spento: era il contatto. Salvataggio ripreso intatto.
+- **Storm.** Correnti, profondità e oscillazioni comuni si ricalcolavano per ogni pallino. Ora si calcolano una volta per fotogramma, o si riusano: 2048 pallini come prima e immagini equivalenti. Sul CoreS3 da circa 23 fps (nutrimento 99, disegno 30 ms) a circa 28 (nutrimento 85, disegno 21 ms).

@@ -7,9 +7,30 @@ static lab::Creature& simulation(){
 }
 static uint16_t pixels[lab::pixelCount];
 
+// Sessione radio simulata, con le regole del modulo comune: si entra da ogni stato,
+// 60 s, poi 10 s di riposo in cui un nuovo invito viene ignorato.
+static struct Session {
+  bool active=false,rested=true;
+  uint32_t start=0,ended=0,duration=60000;
+  int outcome=0;                       // 1 accettato, 2 riposo
+  void stop(uint32_t now){if(active){active=rested=false;ended=now;}}
+  void invite(uint32_t now){
+    if(active)return;
+    if(!rested&&now-ended<10000){outcome=2;return;}
+    active=true;start=now;outcome=1;
+  }
+  void follow(lab::Creature &c,uint32_t now){
+    if(active&&(now-start>=duration||c.wantsToLeave()||c.input.forzaStato)){
+      if(c.wantsToLeave())c.holding=c.unisonTouch=false;
+      stop(now);
+    }
+    c.followSession(active,now-start,duration);
+  }
+} session;
+
 extern "C" {
 [[clang::export_name("sound_rate")]] int soundRate(){return lab::SwarmAudio::rate;}
-void reset(uint32_t now){simulation().reset(now); }
+void reset(uint32_t now){const auto length=session.duration;session={};session.duration=length;simulation().reset(now); }
 [[clang::export_name("sound_block")]]
 int16_t* soundBlock(){
     static int16_t samples[lab::SwarmAudio::block];
@@ -17,12 +38,16 @@ int16_t* soundBlock(){
     c.audio.render(samples,c.core.state(),c.rhythm.muted);
     return samples;
 }
-void step(uint32_t now){panel.apply(simulation());simulation().update(now);}
+void step(uint32_t now){
+  if(panel.resetRequested)session.stop(now);
+  panel.apply(simulation());session.follow(simulation(),now);simulation().update(now);
+}
 [[clang::export_name("panel_touch")]]
 int panelTouch(int action,int x,int y,uint32_t now){
   if(action==0)return panel.down(x,y,now);
   if(!panel.captures())return 0;
   if(action==1)panel.move(x,y,now);else panel.up(x,y,now,action==3);
+  if(panel.resetRequested)session.stop(now);
   panel.apply(simulation());return 1;
 }
 [[clang::export_name("panel_status")]]
@@ -41,7 +66,7 @@ uint16_t* panelFrame(uint32_t now){
 }
 [[clang::export_name("tap_beat")]]
 void tapBeat(){simulation().gesture(lab::lightShake);}
-void gesture(int e){simulation().gesture(e);}
+void gesture(int e){if(e==lab::invite)session.invite(simulation().now);else simulation().gesture(e);}
 [[clang::export_name("contact_at")]]
 void contactAt(int x,int y){
     auto &creature=simulation();
@@ -81,7 +106,7 @@ void param(int n,float v){
             break;
         case 33: creature.rhythm.settings.tolerance=uint32_t(lab::Creature::clamp(v,30,450)); break;
         case 34: creature.rhythm.settings.pauseMs=uint32_t(lab::Creature::clamp(v,500,9000)); break;
-        case 36: creature.input.incontroMs=uint32_t(lab::Creature::clamp(v,3000,60000)); break;
+        case 36: session.duration=uint32_t(lab::Creature::clamp(v,3000,60000)); break;
         case 37: creature.input.cooldownIncontroMs=uint32_t(lab::Creature::clamp(v,180000,300000)); break;
         case 38: creature.simulatedMature=v!=0; break;
         case 39: creature.rhythm.muted=v!=0; break;
@@ -135,7 +160,7 @@ float get(int n){
         case 33: return creature.rhythm.settings.tolerance;
         case 34: return creature.rhythm.settings.pauseMs;
         case 35: return creature.input.stormMs;
-        case 36: return creature.input.incontroMs;
+        case 36: return session.duration;
         case 37: return creature.input.cooldownIncontroMs;
         case 38: return creature.simulatedMature;
         case 39: return creature.rhythm.muted;
@@ -143,7 +168,7 @@ float get(int n){
         case 41: return creature.rhythm.soundSequence;
         case 42: return creature.core.incontroRestante(creature.now,creature.input.cooldownIncontroMs);
         case 43: return creature.core.ingressoUnisono();
-        case 44: return creature.core.esitoInvito();
+        case 44: return session.outcome;
         case 45: return creature.germoglio;
         case 59: return creature.lastGesture;
         case 60: return creature_lab::illnessDurationMs;
@@ -164,6 +189,7 @@ float get(int n){
         case 97: return (creature.rhythm.cueIndex+3)%4;
         case 92: return lab::Creature::moodPeriodMs;
         case 52: return creature.rewardDots;
+        case 101: return creature.coloredDots();
         case 51: return creature_lab::hatchTouches;
         case 50: return creature.rhythm.lastBeat && creature.now-creature.rhythm.lastBeat<170;
         case 46: return creature.rhythm.accentBeat+1;
