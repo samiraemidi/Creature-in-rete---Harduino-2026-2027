@@ -5,8 +5,54 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <esp_rom_crc.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include "unisono_radio.h"
+static unisono::Link incontro;
 static lab::ControlCenter panel;
 
+// ============================================================================
+// DIAGNOSTICA SU SERIALE (115200 baud). Ogni riga ha un'etichetta fissa:
+// [BOOT] [FSM] [AUDIO] [VIDEO] [STAT] [BENCH] [CMD]. Gli avvisi partono da soli;
+// [STAT] si accende con 'p'; '?' elenca i comandi. Guida: DEBUG.md.
+// ============================================================================
+static const char* stateName(creature_lab::State s){
+  static const char* names[]={"Sveglio","Gioco","Storm","Dorme","Annoiato","Spaventato",
+                              "Malato","Morto","Unisono","Nessuno","Nascita"};
+  const int i=int(s);
+  return i>=0&&i<int(sizeof(names)/sizeof(names[0]))?names[i]:"?";
+}
+static constexpr uint32_t slowFrameMs=70;
+static bool statsOn=false, timedReport=false;
+static uint32_t reportStart=0, baseGaps=0, baseBlocks=0;
+static std::atomic<uint32_t> peakPCM{0}, limitSamples{0}, audioRejected{0};
+static uint32_t baseLimit=0,baseRejected=0;
+struct FrameStats {
+  uint32_t frames=0, updSum=0, updMax=0, drawSum=0, drawMax=0, lcdSum=0, lcdMax=0;
+  void add(uint32_t upd,uint32_t draw,uint32_t lcd){
+    ++frames; updSum+=upd; drawSum+=draw; lcdSum+=lcd;
+    if(upd>updMax)updMax=upd; if(draw>drawMax)drawMax=draw; if(lcd>lcdMax)lcdMax=lcd;
+  }
+};
+static FrameStats stats;
+static uint32_t statsSince=0, lastSlowWarn=0, lastUnderrunWarn=0, reportedUnderruns=0;
+
+// Audio in un task FreeRTOS dedicato (core 0): il loop() riempiva lo speaker una
+// volta per giro, 46 ms di margine contro fotogrammi fino a 95 ms -> click e buchi.
+// Il mutex protegge creature.audio e M5.Speaker, toccati da loop e task.
+static SemaphoreHandle_t audioMutex=nullptr;
+static TaskHandle_t audioHandle=nullptr;
+static volatile bool audioWanted=false;
+static std::atomic<uint32_t> audioBlocks{0}, audioUnderruns{0};
+struct AudioLock {
+  AudioLock(){xSemaphoreTake(audioMutex,portMAX_DELAY);}
+  ~AudioLock(){xSemaphoreGive(audioMutex);}
+};
+
+#include "audio_sd.h"
+#include "progress_sd.h"
+static progress::Journal journal;
 static lab::Creature creature;
 static uint16_t pixels[lab::pixelCount];
 static lab::View view=lab::View::live;
@@ -131,17 +177,28 @@ static uint32_t motionStarted=0;
 static bool motionPulse=false, motionStrong=false;
 static bool haveGravity=false;
 static float gravityX=0,gravityY=0,gravityZ=0;
-static uint32_t speakerAt=0;
-static bool speakerPlayed=false;
+static volatile uint32_t speakerAt=0;
+static volatile bool speakerPlayed=false;
 static Preferences settings;
-static bool preferencesReady=false, speakerReady=false;
+static bool preferencesReady=false;
+static volatile bool speakerReady=false;
+static bool lastListen=false, listenKnown=false;
 static int savedWins=0;
 static uint32_t renderUs=0, transferUs=0, worstFrameUs=0, lastSoundRetry=0;
 static void routeAudio(uint32_t now){
   // CoreS3: ES7210 e AW88298 condividono I2S1. Mai aprire RX e TX insieme.
   const bool listen=creature.rhythm.muted||panel.settings.volume==0||
       (handPresent&&now-handChanged>=900&&creature.core.state()==creature_lab::State::Dorme);
-  if(listen&&speakerReady){M5.Speaker.stop();M5.Speaker.end();speakerReady=speakerPlayed=false;}
+  if(!listenKnown||listen!=lastListen){
+    listenKnown=true;lastListen=listen;
+    Serial.printf("[AUDIO] %s (muto=%d volume=%d)\n",
+      listen?"speaker SPENTO, microfono acceso":"speaker acceso, microfono spento",
+      int(creature.rhythm.muted),panel.settings.volume);
+  }
+  if(listen&&speakerReady){
+    AudioLock lock;
+    M5.Speaker.stop();M5.Speaker.end();speakerReady=false;speakerPlayed=false;
+  }
   if(!listen&&micAvailable){
     M5.Mic.end();micAvailable=micPending=false;micReady.store(false);creature.blow.raw=0;
   }
@@ -149,30 +206,74 @@ static void routeAudio(uint32_t now){
   if(listen&&!micAvailable){
     lastSoundRetry=now;micAvailable=M5.Mic.begin();
     if(micAvailable)M5.Mic.setBufferReleaseCallback(nullptr,micReleased);
+    else Serial.println("[AUDIO] ERRORE: M5.Mic.begin() fallito, riprovo");
   }
   if(!listen&&!speakerReady){
-    lastSoundRetry=now;speakerReady=M5.Speaker.begin();
+    lastSoundRetry=now;
+    AudioLock lock;
+    speakerReady=M5.Speaker.begin();
     if(speakerReady){M5.Speaker.setVolume(panel.settings.volume*255/100);M5.Speaker.setChannelVolume(0,255);}
+    else Serial.println("[AUDIO] ERRORE: M5.Speaker.begin() fallito, riprovo");
   }
 }
-// Il prototipo non inizializza radio. Se un servizio Wi-Fi esiste, conserva la
-// configurazione del driver (incluso AP) durante lo stop e ripristina la STA associata.
-static bool stoppedWifi=false, resumeStation=false;
+// Il comando aereo controlla anche ESP-NOW. Una sessione già accettata
+// può arrivare alla sua fine naturale usando l'orologio locale.
 static bool applyAirplane(bool enabled){
   if(enabled){
-    if(WiFi.getMode()==WIFI_MODE_NULL)return true;
-    wifi_ap_record_t accessPoint{};
-    resumeStation=esp_wifi_sta_get_ap_info(&accessPoint)==ESP_OK;
-    stoppedWifi=esp_wifi_stop()==ESP_OK;
-    return stoppedWifi;
+    incontro.stop();
+    return WiFi.mode(WIFI_OFF);
   }
-  if(!stoppedWifi)return true;
-  if(esp_wifi_start()!=ESP_OK)return false;
-  if(resumeStation&&esp_wifi_connect()!=ESP_OK){
-    esp_wifi_stop();return false;
-  }
-  stoppedWifi=resumeStation=false;return true;
+  return incontro.begin();
 }
+
+static void requestUnisono(){
+  if(view!=lab::View::live||panel.settings.airplane||!incontro.ready){
+    Serial.println("Unisono: usa la vista live e invia radio on.");return;
+  }
+  if(creature.core.state()==creature_lab::State::Unisono){
+    Serial.println("Unisono gia' in corso.");return;
+  }
+  incontro.requested=true;
+}
+
+static void stepWithRadio(uint32_t now){
+  using creature_lab::State;
+  const auto before=creature.core.state();
+  const bool eligible=!creature.localTest&&creature.hasHatched()&&creature.energy>creature.input.sogliaEnergiaUnisono&&
+      !creature.core.incontroRestante(now,creature.input.cooldownIncontroMs);
+  incontro.poll(now,eligible||creature.stormPending);
+  const bool command=incontro.requested;
+  incontro.requested=false;
+  auto &in=creature.input;
+  const bool stillWaiting=creature.stormPending&&now-creature.stormAskedAt<lab::Creature::answerMs;
+  const bool confirmed=!incontro.pendingReply||(incontro.answered&&stillWaiting);
+  in.orologioRadio=!creature.localTest&&incontro.ready&&incontro.session&&confirmed&&incontro.age(now)<incontro.duration;
+  if(!creature.localTest&&before==State::Unisono&&incontro.session)in.orologioRadio=true;
+  if(in.orologioRadio){
+    in.tempoSessioneMs=incontro.age(now);
+    in.incontroMs=incontro.duration;
+  }
+  if(before!=State::Unisono&&(in.orologioRadio||(command&&!creature.stormPending)))creature.gesture(lab::invite);
+  creature.update(now);
+  if(creature.core.state()==State::Unisono){
+    if(creature.localTest)return;
+    if(before!=State::Unisono&&incontro.ready){
+      if(!incontro.session)incontro.open(now,in.incontroMs);
+      incontro.confirm(now);
+    }
+  }else{
+    if(creature.stormPending&&incontro.ready&&!incontro.session)
+      incontro.open(now,creature_lab::Input::durataIncontroLocale,true);
+    if(incontro.session&&!(creature.stormPending&&incontro.pendingReply)){
+      if(before==State::Unisono||incontro.pendingReply)incontro.finish();
+      else incontro.clear();
+    }
+    in.orologioRadio=false;
+    in.incontroMs=creature_lab::Input::durataIncontroLocale;
+    if(command)Serial.println("Invito non avviato: verifica nascita, energia > 80 e riposo dopo Unisono.");
+  }
+}
+
 // Il CoreS3 usa il PMIC AXP2101. Leggere con esito I2C evita falsi 0% su errore.
 static void sampleDeviceStatus(uint32_t now){
   static uint32_t previous=0;
@@ -200,7 +301,8 @@ static bool unchangedPanel(){
 
   static bool valid=false;
   if(panel.shown!=1||view!=lab::View::live){valid=false;return false;}
-  const int current[]={int(panel.settings.packed()),int(panel.touch),panel.status.percent,panel.status.bars,
+  const int current[]={panel.page,panel.key,panel.previewValue,int(creature.core.state()),int(panel.saveEnabled),int(panel.saveError),
+    panel.page==1?int(creature.now/200):0,int(panel.settings.packed()),int(panel.touch),panel.status.percent,panel.status.bars,
     int(panel.status.charging),int(panel.status.absent),
     int(panel.flightMix*255),int(panel.dayMix*255),
     int(creature.food+.5f),int(creature.mood+.5f),int(creature.energy+.5f),int(creature.social+.5f),
@@ -216,7 +318,7 @@ static void applyControls(const lab::DeviceSettings &before){
   if(before.airplane!=s.airplane&&!applyAirplane(s.airplane)){
     s.airplane=before.airplane;Serial.println("Cambio radio fallito");
   }
-  if(before.volume!=s.volume&&speakerReady)M5.Speaker.setVolume(s.volume*255/100);
+  if(before.volume!=s.volume&&speakerReady){AudioLock lock;M5.Speaker.setVolume(s.volume*255/100);}
   if(before.brightness!=s.brightness)M5.Display.setBrightness(s.backlight());
   if(!panel.captures()&&preferencesReady&&s.packed()!=savedSettings){
     if(settings.putUInt("control",s.packed()))savedSettings=s.packed();
@@ -240,19 +342,92 @@ static void detectShake(uint32_t now,float acceleration,float strong){
   }
 }
 
+static void audioTask(void*){
+  // Ogni invio porta 2 blocchi (46 ms): con i 2 posti della coda dello speaker il
+  // margine sale da 46 a 93 ms, abbastanza per le scritture in flash (salvataggio
+  // volume) e i picchi del sistema che prima davano qualche buco al cambio stato.
+  constexpr int perSend=2, samples=lab::SwarmAudio::block*perSend;
+  static int16_t buffers[3][samples];
+  int next=0;
+  bool primed=false;
+  for(;;){
+    bool fed=false;
+    {
+      AudioLock lock;
+      if(audioWanted&&speakerReady){
+        const size_t queued=M5.Speaker.isPlaying(0);
+        if(queued<2){
+          if(queued==0&&primed)++audioUnderruns;   // coda vuota mentre suonava: buco udibile
+          if(creature.audio.remaining>0)speakerAt=millis();
+          for(int k=0;k<perSend;k++)
+            creature.audio.render(buffers[next]+k*lab::SwarmAudio::block,creature.core.state(),false);
+          card.mix(buffers[next],samples,creature.core.state(),creature.audio.bend);
+          uint32_t peak=0,limited=0;
+          for(int i=0;i<samples;++i){
+            const uint32_t amp=abs(int(buffers[next][i]));
+            if(amp>peak)peak=amp;
+            if(amp>=32111)++limited;
+          }
+          if(peak>peakPCM.load())peakPCM.store(peak);
+          limitSamples+=limited;
+          if(M5.Speaker.playRaw(buffers[next],samples,lab::SwarmAudio::rate,false,1,0)){
+            next=(next+1)%3;speakerPlayed=true;primed=true;audioBlocks+=perSend;fed=true;
+          }else ++audioRejected;
+        }
+      }else primed=false;
+    }
+    if(!fed)vTaskDelay(pdMS_TO_TICKS(2));
+  }
+}
+
 static void syncAudio(uint32_t now){
-  static int16_t buffers[3][lab::SwarmAudio::block];
-  static int next=0;
-  if(creature.rhythm.muted||view!=lab::View::live){
-    if(speakerPlayed){M5.Speaker.stop(0);speakerPlayed=false;}
-    return;
+  const bool wanted=!creature.rhythm.muted&&view==lab::View::live;
+  if(!wanted&&speakerPlayed){
+    AudioLock lock;
+    M5.Speaker.stop(0);speakerPlayed=false;
   }
-  if(!speakerReady||M5.Speaker.isPlaying(0)>=2)return;
-  if(creature.audio.remaining>0)speakerAt=now;
-  creature.audio.render(buffers[next],creature.core.state(),false);
-  if(M5.Speaker.playRaw(buffers[next],lab::SwarmAudio::block,lab::SwarmAudio::rate,false,1,0)){
-    next=(next+1)%3;speakerPlayed=true;
+  audioWanted=wanted;
+  if(audioUnderruns.load()!=reportedUnderruns&&now-lastUnderrunWarn>=1000){
+    Serial.printf("[AUDIO] WARN flusso interrotto %lu volte (totale), stato=%s\n",
+      (unsigned long)audioUnderruns.load(),stateName(creature.core.state()));
+    reportedUnderruns=audioUnderruns.load();lastUnderrunWarn=now;
   }
+}
+
+static void setVolume(int volume){
+  panel.settings.volume=lab::DeviceSettings::limited(volume);
+  if(speakerReady){AudioLock lock;M5.Speaker.setVolume(panel.settings.volume*255/100);}
+  if(preferencesReady&&settings.putUInt("control",panel.settings.packed()))savedSettings=panel.settings.packed();
+  Serial.printf("[CMD] volume=%d (salvato)%s\n",panel.settings.volume,
+    panel.settings.volume==0?" -> speaker spento, microfono acceso":"");
+}
+
+static void listStates();
+static void radioReport(){
+  uint8_t actual=0;wifi_second_chan_t second;
+  if(incontro.ready)esp_wifi_get_channel(&actual,&second);
+  const uint32_t now=millis();
+  unsigned seen=0,joined=0;
+  for(const auto &peer:incontro.peers)if(peer.seen&&now-peer.lastSeen<6000){
+    ++seen;
+    if(incontro.session&&peer.session==incontro.session)++joined;
+  }
+  Serial.printf("[RADIO] attiva=%d aereo=%d canale=%u id=%u vicini_6s=%u sessione=%u altri_in_sessione=%u risposta=%d energia=%.0f soglia=>%d cooldown_ms=%lu\n",
+    int(incontro.ready),int(panel.settings.airplane),actual,incontro.id,seen,incontro.session,joined,
+    int(incontro.answered),creature.energy,creature.input.sogliaEnergiaUnisono,
+    (unsigned long)creature.core.incontroRestante(now,creature.input.cooldownIncontroMs));
+}
+static void printHelp(){
+  Serial.println("[CMD] sd | sd on/off | suona sveglio | k livello SD");
+  Serial.println("[CMD] debug = rapporto 10 s | radio = stato ESP-NOW | radio on = attiva senza inviti");
+  Serial.println("[CMD] --- comandi (Monitor seriale, 115200 baud, scrivi e premi Invio) ---");
+  Serial.println("[CMD] STATI: stato sveglio | stato gioco fisico | stato storm | stato unisono | stato dorme ...");
+  Serial.println("[CMD]        'stato' da solo elenca tutti gli stati");
+  Serial.println("[CMD] ? aiuto | i info | p statistiche on/off | prova unisono");
+  Serial.println("[CMD] AUDIO: v volume 0/40/75/100 | + / - volume +-10 | 1 2 3 bip di prova | m guadagno atmosfera");
+  Serial.println("[CMD] VIDEO: d diagnostica | f fotogramma confronto | l live | b cronometra il disegno");
+  Serial.println("[CMD] SENSI: s IMU on/off | c calibra | o copertura | r scossa ritmica");
+  Serial.println("[CMD] GIOCO: g gioco | u invito Unisono | t variante Storm | e energia 75/85 | n nutrimento 0");
 }
 
 static void reportDisplay(){
@@ -264,11 +439,175 @@ static void reportDisplay(){
                 int(M5.Display.getColorDepth()),int(M5.Display.getSwapBytes()));
   Serial.println("d diagnostica | f fotogramma | l live | s IMU on/off | c calibra | i info");
   Serial.println("g gioco | u invito | o copertura on/off | t variante Storm | r scossa ritmica | e energia 75/85 | n nutrimento zero");
+  Serial.println("Comandi a riga (Serial Monitor, 115200, invio): stato sveglio | stato unisono | stato storm | stato dorme ... | stato");
 }
 
+struct StateName { const char *name; creature_lab::State state; int storm; };
+static constexpr StateName stateNames[]={
+  {"sveglio",creature_lab::State::Sveglio,-1},{"sveglia",creature_lab::State::Sveglio,-1},
+  {"gioco fisico",creature_lab::State::GiocoFisico,-1},{"gioco",creature_lab::State::GiocoFisico,-1},
+  {"storm",creature_lab::State::Storm,-1},{"storno",creature_lab::State::Storm,-1},
+  {"storm espansivo",creature_lab::State::Storm,0},{"storno espansivo",creature_lab::State::Storm,0},
+  {"storm intrusivo",creature_lab::State::Storm,1},{"storno intrusivo",creature_lab::State::Storm,1},
+  {"dorme",creature_lab::State::Dorme,-1},{"dormi",creature_lab::State::Dorme,-1},
+  {"sonno",creature_lab::State::Dorme,-1},{"annoiato",creature_lab::State::Annoiato,-1},
+  {"spaventato",creature_lab::State::Spaventato,-1},{"paura",creature_lab::State::Spaventato,-1},
+  {"malato",creature_lab::State::Malato,-1},{"morto",creature_lab::State::Morto,-1},
+  {"unisono",creature_lab::State::Unisono,-1},
+  {"uovo",creature_lab::State::Nascita,-1},{"nascita",creature_lab::State::Nascita,-1},
+};
+
+static void listStates(){
+  Serial.println("Stati: sveglio | gioco fisico | storm [espansivo|intrusivo] | dorme | annoiato |");
+  Serial.println("       spaventato | malato | morto | unisono | uovo.  Esempio: stato unisono");
+}
+
+// "stato unisono", "stato storno", "stato gioco fisico"... dal Serial Monitor di Arduino IDE.
+static void forceState(const char *name){
+  for(const auto &entry:stateNames){
+    if(strcmp(name,entry.name)!=0)continue;
+    if(entry.storm>=0)creature.input.storm=entry.storm?creature_lab::StormMode::Intrusivo:creature_lab::StormMode::Espansivo;
+    view=lab::View::live;viewDirty=true;
+    creature.forceState(entry.state);
+    Serial.printf("[CMD] stato -> %s (%s)\n",entry.name,stateName(entry.state));
+    return;
+  }
+  Serial.printf("[CMD] stato sconosciuto: '%s'\n",name);listStates();
+}
+
+static void runKey(int key);
+
+#include "sd_install.h"
+#include "clean_sd.h"
+static void runLine(char *line){
+  if(!strcmp(line,"harduino-sync-v1")){installer::session();return;}
+  // Minuscole, spazi multipli ridotti a uno, niente spazi ai bordi.
+  char clean[40];unsigned n=0;
+  for(char *c=line;*c&&n+1<sizeof(clean);++c){
+    const char ch=char(tolower(static_cast<unsigned char>(*c)));
+    if(ch==' '||ch=='\t'){if(n&&clean[n-1]!=' ')clean[n++]=' ';}
+    else clean[n++]=ch;
+  }
+  while(n&&clean[n-1]==' ')--n;
+  clean[n]=0;
+  if(!n)return;
+  if(!strcmp(clean,"wav verifica")||!strcmp(clean,"wav pulisci")){
+    cleanAudio(!strcmp(clean,"wav pulisci"));return;
+  }
+  if(!strcmp(clean,"memoria")){
+    Serial.printf("[VITA] SD=%d attiva=%d copia=%u errore=%d cibo=%u vittorie=%u\n",
+       card.mounted,panel.saveEnabled,journal.last.seq,panel.saveError,journal.last.food,journal.last.wins);
+    return;
+  }
+  if(!strcmp(clean,"sd")||!strcmp(clean,"sd elenco")){card.info();return;}
+  if(!strcmp(clean,"sd on")||!strcmp(clean,"sd off")){
+    card.enabled=!strcmp(clean,"sd on");card.manual=-1;card.info();return;
+  }
+  if(!strncmp(clean,"suona ",6)){
+    for(int i=0;i<SoundCard::groups;++i)if(!strcmp(clean+6,SoundCard::names[i])&&card.files[i]){
+      card.enabled=true;card.manual=i;card.group=-2;
+      Serial.printf("[SD] selezionato %s fino al cambio stato o sd on\n",clean+6);return;
+    }
+    Serial.println("[SD] categoria assente, invia sd");return;
+  }
+  if(!strcmp(clean,"radio on")){
+    if(applyAirplane(false)){
+      panel.settings.airplane=false;
+      if(preferencesReady&&settings.putUInt("control",panel.settings.packed()))savedSettings=panel.settings.packed();
+    }else Serial.println("[RADIO] avvio ESP-NOW fallito");
+    radioReport();return;
+  }
+  if(strcmp(clean,"radio")==0){radioReport();return;}
+  if(strcmp(clean,"debug")==0){
+    stats=FrameStats{};statsSince=reportStart=millis();statsOn=timedReport=true;
+    baseGaps=audioUnderruns.load();baseBlocks=audioBlocks.load();
+    baseLimit=limitSamples.load();baseRejected=audioRejected.load();peakPCM.store(0);
+    Serial.printf("[DEBUG INIZIO] %s %s stato=%s volume=%d 320x240 PCM=22050\n",__DATE__,__TIME__,stateName(creature.core.state()),panel.settings.volume);
+    radioReport();return;
+  }
+  if(!strcmp(clean,"k")){
+    AudioLock lock;card.level=card.level<.5f?.65f:card.level<.75f?.8f:card.level<.95f?1.f:.4f;
+    Serial.printf("[SD] livello %.2f\n",card.level);return;
+  }
+  if(n==1){runKey(clean[0]);return;}
+  if(strcmp(clean,"prova unisono")==0){requestUnisono();return;}
+  if(strcmp(clean,"stato")==0||strcmp(clean,"stati")==0){listStates();return;}
+  if(strcmp(clean,"aiuto")==0||strcmp(clean,"help")==0){printHelp();listStates();return;}
+  if(strncmp(clean,"stato ",6)==0){forceState(clean+6);return;}
+  Serial.printf("[CMD] comando sconosciuto: '%s' (scrivi ? per l'aiuto)\n",clean);listStates();
+}
+
+// Legge righe intere: Invio, oppure una breve pausa se il Serial Monitor e' su "No line ending".
 static void readDebug(){
-  if(!Serial.available())return;
-  switch(Serial.read()){
+  static char line[40];
+  static unsigned used=0;
+  static uint32_t lastByte=0;
+  const uint32_t now=millis();
+  while(Serial.available()){
+    const int c=Serial.read();lastByte=now;
+    if(c=='\r'||c=='\n'){line[used]=0;if(used)runLine(line);used=0;continue;}
+    if(used+1<sizeof(line))line[used++]=char(c);
+  }
+  if(used&&now-lastByte>80){line[used]=0;runLine(line);used=0;}
+}
+
+static void runKey(int key){
+  switch(key){
+    case '1': case '2': case '3': {
+      const int hz=key=='1'?550:key=='2'?1000:1600;
+      {AudioLock lock;creature.audio.audition(hz);}
+      Serial.printf("[CMD] Prova cristallo %d Hz, 300 ms\n",hz);
+      if(!speakerReady)Serial.printf("[AUDIO] WARN non si sentira': speaker spento (volume=%d muto=%d). Usa 'v'.\n",
+                                     panel.settings.volume,int(creature.rhythm.muted));
+      return;
+    }
+    case '?': printHelp();listStates();return;
+    case 'p':
+      timedReport=false;statsOn=!statsOn;stats=FrameStats{};statsSince=millis();
+      Serial.printf("[CMD] statistiche %s\n",statsOn?"attive (una riga [STAT] al secondo)":"spente");
+      return;
+    case 'v': {
+      const int v=panel.settings.volume;
+      setVolume(v<40?40:v<75?75:v<100?100:0);
+      return;
+    }
+    case '+': setVolume(panel.settings.volume+10);return;
+    case '-': setVolume(panel.settings.volume-10);return;
+    case 'm': {
+      AudioLock lock;
+      auto &g=creature.audio.ambience;
+      g=g<.2f?.22f:g<.3f?.35f:.13f;
+      Serial.printf("[CMD] guadagno atmosfera=%.2f (0.13 = predefinito)\n",g);
+      return;
+    }
+    case 'b': {
+      uint16_t *scratch=pixels; // il fotogramma successivo lo ridisegna
+      volatile float sink=0;
+      auto time=[](const char* what,uint32_t us,int n){
+        Serial.printf("[BENCH] %-26s %8lu us%s\n",what,(unsigned long)us,n>1?" (per 10000 chiamate)":"");};
+      uint32_t t=micros();
+      for(int i=0;i<10000;i++)sink=sink+creature_lab::detail::wave(i*.37f);
+      time("wave()",micros()-t,10000);
+      t=micros();
+      for(int i=0;i<10000;i++)lab::silkPixel(scratch,20+(i%280)+.3f,20+(i%200)+.6f,.4f,{45,194,163});
+      time("silkPixel()",micros()-t,10000);
+      t=micros();
+      lab::drawMembrane(scratch,0,12.3f,5);
+      time("drawMembrane (uovo)",micros()-t,1);
+      for(int st=0;st<=10;st++){
+        t=micros();
+        creature.renderFrame(scratch,4000,creature_lab::State(st),false,false);
+        char label[32];snprintf(label,sizeof(label),"renderFrame %s",stateName(creature_lab::State(st)));
+        time(label,micros()-t,1);
+      }
+      // Il blocco si misura sul motore vero, sotto lock (avanza l'audio di 23 ms).
+      static int16_t pcm[lab::SwarmAudio::block];
+      t=micros();
+      {AudioLock lock;creature.audio.render(pcm,creature.core.state(),false);}
+      time("audio: 1 blocco (23 ms)",micros()-t,1);
+      (void)sink;
+      return;
+    }
     case 'd': view=lab::View::diagnostic;break;
     case 'f': view=lab::View::reference;break;
     case 'l': view=lab::View::live;break;
@@ -276,7 +615,7 @@ static void readDebug(){
       imuEnabled=!imuEnabled;
       motionPulse=false;
       haveGravity=false;
-      creature.tilt=creature.tiltY=creature.overturn=0;
+      creature.turnRate=creature.tilt=creature.tiltY=creature.overturn=0;
       tilt.filteredX=tilt.filteredY=0;
       Serial.printf("IMU %s\n",imuEnabled?"attiva":"disattivata");
       return;
@@ -284,13 +623,13 @@ static void readDebug(){
       tilt.begin();
       motionPulse=false;
       haveGravity=false;
-      creature.tilt=creature.tiltY=creature.overturn=0;
+      creature.turnRate=creature.tilt=creature.tiltY=creature.overturn=0;
       imuEnabled=true;
       Serial.println("Appoggia il CoreS3 nella posizione neutra e tienilo fermo.");
       return;
     case 'r': if(view==lab::View::live)creature.gesture(lab::lightShake);return;
     case 'g': if(view==lab::View::live)creature.gesture(lab::play);return;
-    case 'u': if(view==lab::View::live)creature.gesture(lab::invite);return;
+    case 'u': requestUnisono();return;
     case 'o':
       if(view==lab::View::live){
         manualCover=!manualCover;creature.input.coperto=manualCover;
@@ -312,11 +651,16 @@ static void readDebug(){
     case 'i':
       reportDisplay();
       Serial.printf("render_us=%lu display_us=%lu max_us=%lu speaker=%d vol=%d wins=%d\n",
-        (unsigned long)renderUs,(unsigned long)transferUs,(unsigned long)worstFrameUs,speakerReady,panel.settings.volume,savedWins);
+        (unsigned long)renderUs,(unsigned long)transferUs,(unsigned long)worstFrameUs,int(speakerReady),panel.settings.volume,savedWins);
+      Serial.printf("[AUDIO] speaker=%d mic=%d muto=%d volume=%d blocchi=%lu interruzioni=%lu atmosfera=%.2f\n",
+        int(speakerReady),int(micAvailable),int(creature.rhythm.muted),panel.settings.volume,
+        (unsigned long)audioBlocks.load(),(unsigned long)audioUnderruns.load(),creature.audio.ambience);
+      Serial.printf("[BOOT] heap libero=%lu minimo=%lu | radio=%s id=%u\n",(unsigned long)ESP.getFreeHeap(),
+        (unsigned long)ESP.getMinFreeHeap(),incontro.ready?"attiva":"spenta",unsigned(incontro.id));
       Serial.printf("Soffio: mic=%d prossimita=%d raw=%.3f filtrato=%.3f IR=%u esito=%d tocchi=%d scala=%.2f\n",
                     micAvailable,proximityAvailable,creature.blow.raw,creature.blow.filtered,
                     unsigned(proximityReading),int(creature.blow.status),creature.core.cracks(),creature.shownScale);
-      Serial.printf("Stato=%d generazione=%lu\n",int(creature.core.state()),
+      Serial.printf("Stato=%d (%s) generazione=%lu\n",int(creature.core.state()),stateName(creature.core.state()),
                     static_cast<unsigned long>(creature.core.generation()));
       Serial.printf("Ritmo: fase=%d stadio=%d battiti=%d esito=%d eco=%lu/%lu ms\n",
                     int(creature.rhythm.phase),creature.rhythm.stage,creature.rhythm.accepted,
@@ -330,17 +674,48 @@ static void readDebug(){
   viewDirty=true;
 }
 
+static const char* resetReason(){
+  switch(esp_reset_reason()){
+    case ESP_RST_POWERON: return "accensione";
+    case ESP_RST_SW: return "riavvio software";
+    case ESP_RST_PANIC: return "CRASH (panic/eccezione): guarda il Backtrace prima del riavvio";
+    case ESP_RST_INT_WDT: return "CRASH watchdog interrupt";
+    case ESP_RST_TASK_WDT: return "CRASH watchdog task (loop bloccato)";
+    case ESP_RST_WDT: return "CRASH watchdog";
+    case ESP_RST_BROWNOUT: return "BROWNOUT (alimentazione insufficiente)";
+    case ESP_RST_USB: return "reset da USB (caricamento/monitor)";
+    default: return "altro";
+  }
+}
+
 void setup(){
   auto cfg=M5.config();
   M5.begin(cfg);
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  // Senza un Monitor seriale che legge, ogni print bloccava il loop fino al
+  // timeout (fermi di 2 s). Buffer ampio e timeout 0: il testo si perde, il gioco no.
+  Serial.setTxBufferSize(4096);
+  Serial.setRxBufferSize(2304);
+#endif
   Serial.begin(115200);
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  Serial.setTxTimeoutMs(0);
+#endif
+  Serial.println();
+  Serial.printf("[BOOT] CreatureLab (Unisono radio) compilato %s %s | reset: %s\n",__DATE__,__TIME__,resetReason());
+  Serial.printf("[BOOT] heap libero=%lu psram=%lu\n",(unsigned long)ESP.getFreeHeap(),(unsigned long)ESP.getFreePsram());
+  audioMutex=xSemaphoreCreateMutex();
+  if(!audioMutex){Serial.println("[BOOT] Memoria insufficiente per audio");return;}
   proximityAvailable=beginProximity();
   preferencesReady=settings.begin("harduino",false);
   if(preferencesReady){
     panel.settings.volume=settings.getUChar("volume",75);
     panel.settings.load(settings.getUInt("control",panel.settings.packed()));
   }
-  if(panel.settings.airplane&&!applyAirplane(true))panel.settings.airplane=false;
+  // Aereo è una pausa per la sessione corrente. Conserva gli altri controlli.
+  panel.settings.airplane=false;
+  if(!applyAirplane(false))Serial.println("Unisono: radio non pronta. Riprova con radio on.");
+  else if(incontro.ready)Serial.printf("Unisono pronto, id %u, canale 1. Comando: prova unisono\n",incontro.id);
   savedSettings=panel.settings.packed();
   M5.Display.setBrightness(panel.settings.backlight());
   if(M5.Mic.isRunning())M5.Mic.end();
@@ -356,31 +731,61 @@ void setup(){
   M5.Display.fillScreen(TFT_BLACK);
   lastFrame=lastImu=millis();
   creature.reset(lastFrame);
+  Serial.printf("[BOOT] impostazioni salvate: volume=%d luminosita=%d aereo=%d giorno=%d | heap=%lu\n",
+    panel.settings.volume,panel.settings.brightness,int(panel.settings.airplane),int(panel.settings.light),
+    (unsigned long)ESP.getFreeHeap());
+  if(panel.settings.volume==0)
+    Serial.println("[AUDIO] WARN volume salvato = 0: lo speaker resta SPENTO. Invia 'v' o alza VOLUME nella tendina.");
+  card.begin();
+  journal.begin(creature,panel,card.mounted,!preferencesReady||settings.getBool("saveSD",true),millis());
+  lastFrame=lastImu=millis();
+  if(xTaskCreatePinnedToCore(audioTask,"audio",4096,nullptr,3,&audioHandle,0)!=pdPASS)
+    Serial.println("[AUDIO] ERRORE: task audio non creato");
+  statsSince=millis();
+  printHelp();
 }
 
-// Include le bande occupate nel fotogramma precedente per cancellare le vecchie scie.
+// CRC su tessere 32x8. Per ogni fascia inviamo il rettangolo che contiene
+// tutti i pixel cambiati, comprese le scie da cancellare. Il ritaglio di
+// M5GFX conserva il passo sorgente di 320 pixel e lo scambio RGB565.
+static uint32_t lastPixels=0;
 static void transferFrame(){
-  constexpr int bandHeight=8, bandPixels=lab::width*bandHeight;
-  static_assert(lab::height%bandHeight==0 && lab::height/bandHeight<=32,"bande RGB565");
-  static uint32_t checksum[lab::height/bandHeight]{};
+  constexpr int w=32,h=8,cols=lab::width/w,rows=lab::height/h;
+  static_assert(lab::width%w==0 && lab::height%h==0);
+  static uint32_t crc[rows][cols]{};
   static bool first=true;
-  uint32_t dirty=0;
-  for(int band=0;band<lab::height/bandHeight;++band){
-    const auto *bytes=reinterpret_cast<const uint8_t*>(pixels+band*bandPixels);
-    const auto hash=esp_rom_crc32_le(0,bytes,bandPixels*sizeof(uint16_t));
-    if(first||hash!=checksum[band])dirty|=1u<<band;
-    checksum[band]=hash;
+  uint8_t left[rows],right[rows];
+  lastPixels=0;
+  for(int y=0;y<rows;y++){
+    left[y]=cols;right[y]=0;
+    for(int x=0;x<cols;x++){
+      uint32_t hash=0;
+      for(int r=0;r<h;r++){
+        const auto *line=pixels+(y*h+r)*lab::width+x*w;
+        hash=esp_rom_crc32_le(hash,reinterpret_cast<const uint8_t*>(line),2*w);
+      }
+      if(first||crc[y][x]!=hash){
+        if(left[y]==cols)left[y]=x;
+        right[y]=x+1;crc[y][x]=hash;
+      }
+    }
   }
   first=false;
-  for(int band=0;band<lab::height/bandHeight;){
-    if(!(dirty&(1u<<band))){++band;continue;}
-    const int first=band++;
-    while(band<lab::height/bandHeight && (dirty&(1u<<band)))++band;
-    M5.Display.pushImage(0,first*bandHeight,lab::width,(band-first)*bandHeight,pixels+first*bandPixels);
+  for(int y=0;y<rows;){
+    if(!right[y]){++y;continue;}
+    const int from=y++;
+    while(y<rows&&left[y]==left[from]&&right[y]==right[from])++y;
+    const int width=w*(right[from]-left[from]),height=h*(y-from);
+    if(!lastPixels)M5.Display.startWrite();
+    M5.Display.setClipRect(left[from]*w,from*h,width,height);
+    M5.Display.pushImage(0,from*h,lab::width,height,pixels+from*h*lab::width);
+    lastPixels+=width*height;
   }
+  if(lastPixels){M5.Display.clearClipRect();M5.Display.endWrite();}
 }
 
 void loop(){
+  if(!audioMutex){delay(100);return;}
   M5.update();
   readDebug();
   const uint32_t now=millis();
@@ -388,14 +793,17 @@ void loop(){
   sampleBlow(now,speakerPlayed&&now-speakerAt<110);
   if(view==lab::View::live){
     if(handPresent!=creature.blow.near){handPresent=creature.blow.near;handChanged=now;}
-    creature.input.coperto=manualCover||(handPresent&&now-handChanged>=900);
     if(imuEnabled&&now-lastImu>=10){
       const float dt=lab::Creature::clamp((now-lastImu)*.001f,0,.1f);
       lastImu=now;
       float x,y,z;
+      float gx,gy,gz;
+      creature.turnRate=M5.Imu.getGyro(&gx,&gy,&gz)&&fabsf(gz)>3.f
+        ?lab::Creature::clamp(gz/100.f,-1.f,1.f):0.f;
       if(M5.Imu.getAccel(&x,&y,&z)){
         tilt.update(x,y,z,dt);
-        creature.tilt=tilt.filteredX;
+        // Nel sonno si segue la discesa del pannello, opposta alla X accelerometrica.
+        creature.tilt=-tilt.filteredX;
         creature.tiltY=tilt.filteredY;creature.overturn=tilt.turn;
         const float deviation=fabsf(sqrtf(x*x+y*y+z*z)-1.f);
         if(tilt.samples==tilt.sampleCount){
@@ -426,15 +834,67 @@ void loop(){
       else if(!dead&&!rebirthTouch)creature.endTouch(now-touchStart);
       pressed=false;
     }
+    if(t.isPressed())handChanged=now;
+    creature.input.coperto=manualCover||(!panel.open&&!panel.captures()&&handPresent&&!t.isPressed()&&now-handChanged>=900);
     creature.input.premuto=t.isPressed()&&!rebirthTouch;
     applyControls(before);
   }
 
   syncAudio(now);
+  card.service(int(creature.core.state()),audioWanted&&speakerReady);
+  if(statsOn&&now-statsSince>=1000){
+    const uint32_t n=stats.frames?stats.frames:1;
+    Serial.printf("[STAT] fps=%.1f stato=%s upd=%lu/%luus disegno=%lu/%luus lcd=%lu/%luus "
+                  "audio_blocchi=%lu interruzioni=%lu vol=%d speaker=%d heap=%lu pannello=%d live=%d lcd_ultimo_pct=%u stack_libero loop=%u audio=%u\n",
+      stats.frames*1000.f/(now-statsSince),stateName(creature.core.state()),
+      (unsigned long)(stats.updSum/n),(unsigned long)stats.updMax,
+      (unsigned long)(stats.drawSum/n),(unsigned long)stats.drawMax,
+      (unsigned long)(stats.lcdSum/n),(unsigned long)stats.lcdMax,
+      (unsigned long)audioBlocks.load(),(unsigned long)audioUnderruns.load(),panel.settings.volume,int(speakerReady),
+      (unsigned long)ESP.getFreeHeap(),int(panel.shown>=1),int(view==lab::View::live),unsigned(lastPixels*100/lab::pixelCount),unsigned(uxTaskGetStackHighWaterMark(nullptr)),
+      unsigned(audioHandle?uxTaskGetStackHighWaterMark(audioHandle):0));
+    stats=FrameStats{};statsSince=now;
+    if(timedReport&&now-reportStart>=10000){
+      statsOn=timedReport=false;
+      radioReport();card.info();
+      Serial.printf("[DEBUG FINE] ms=%lu blocchi=%lu interruzioni=%lu rifiuti=%lu picco_pcm=%lu/32767 campioni_limite=%lu heap_min=%lu\n",
+        (unsigned long)(now-reportStart),(unsigned long)(audioBlocks.load()-baseBlocks),
+        (unsigned long)(audioUnderruns.load()-baseGaps),(unsigned long)(audioRejected.load()-baseRejected),
+        (unsigned long)peakPCM.load(),(unsigned long)(limitSamples.load()-baseLimit),(unsigned long)ESP.getMinFreeHeap());
+    }
+  }
+  static uint32_t lastStackCheck=0;
+  if(now-lastStackCheck>=2000){
+    lastStackCheck=now;
+    const unsigned freeLoop=uxTaskGetStackHighWaterMark(nullptr);
+    if(freeLoop<1024)Serial.printf("[BOOT] WARN stack di loop() quasi finito: %u byte liberi (rischio crash)\n",freeLoop);
+  }
   if(!displayReady||now-lastFrame<(panel.moving()||panel.open?16u:33u))return;
   lastFrame=now;
-  if(view==lab::View::live){creature.update(now);panel.tick(now,creature);}
+  const uint32_t beginUpdate=micros();
+  uint32_t logicUs=0;
+  if(view==lab::View::live){
+    static creature_lab::State loggedState=creature_lab::State::Nessuno;
+    if(panel.resetRequested)incontro.clear();
+    {AudioLock lock;panel.apply(creature);stepWithRadio(now);}
+    if(panel.saveEnabled!=journal.enabled){
+      journal.enabled=panel.saveEnabled;
+      if(preferencesReady)settings.putBool("saveSD",panel.saveEnabled);
+      journal.savedAt=now-30000;
+    }
+    journal.tick(creature,panel);
+    logicUs=micros()-beginUpdate;
+    panel.tick(now,creature);
+    const auto state=creature.core.state();
+    if(state!=loggedState){
+      Serial.printf("[FSM] %s -> %s | cibo=%.0f umore=%.0f energia=%.0f social=%.0f t=%lus\n",
+        stateName(loggedState),stateName(state),creature.food,creature.mood,creature.energy,creature.social,
+        (unsigned long)(now/1000));
+      loggedState=state;
+    }
+  }
   else if(!viewDirty)return;
+  const uint32_t updateUs=micros()-beginUpdate;
   if(savedWins!=creature.rewardDots/5){
     savedWins=creature.rewardDots/5;
 
@@ -449,6 +909,14 @@ void loop(){
   transferFrame();
   transferUs=micros()-beforeTransfer;
   if(renderUs+transferUs>worstFrameUs)worstFrameUs=renderUs+transferUs;
+  stats.add(updateUs,renderUs,transferUs);
+  const uint32_t frameMs=(updateUs+renderUs+transferUs)/1000;
+  if(frameMs>=slowFrameMs&&now-lastSlowWarn>=1000&&now>5000){
+    lastSlowWarn=now;
+    Serial.printf("[VIDEO] WARN fotogramma lento %lu ms (upd %lu di cui logica %lu, disegno %lu, lcd %lu us) stato=%s\n",
+      (unsigned long)frameMs,(unsigned long)updateUs,(unsigned long)logicUs,(unsigned long)renderUs,
+      (unsigned long)transferUs,stateName(creature.core.state()));
+  }
   if(view!=lab::View::live){
     Serial.printf("RGB565 FNV-1a: %08lx\n",static_cast<unsigned long>(lab::frameHash(pixels)));
   }

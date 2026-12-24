@@ -122,8 +122,49 @@ struct DeviceStatus {
 struct ControlCenter {
   DeviceSettings settings;
   DeviceStatus status;
-  enum Touch { free, opening, closing, volume, brightness, flight, day, blocked };
+  enum Touch { free, opening, closing, volume, brightness, flight, day, blocked, browse, adjust, edit, pick, save, resetButton };
   Touch touch=free;
+  int previewValue=-1,commitRow=-1,commitValue=0;
+  static int barValue(int x){return DeviceSettings::limited(((x-130)*100+42)/84);}
+  int page=0, key=-1, delta=0, pendingState=-1;
+  bool saveEnabled=true, hasSD=false, saveError=false, demo=true;
+  uint32_t repeatAt=0;
+  static int option(int x,int y){
+    if(x<10||x>=310||y<28||y>=208)return -1;
+    return (y-28)/36*2+(x>=160);
+  }
+  static int editKey(int x,int y){
+    if(y<28||y>=184||x<10||x>=310||(x>53&&x<267))return -1;
+    return 2*((y-28)/39)+(x>=267);
+  }
+  bool resetRequested=false,resetStorage=false;
+  static bool onReset(int x,int y){return (x-160)*(x-160)+(y-105)*(y-105)<=55*55;}
+  void apply(Creature &c){
+    if(resetRequested){
+      resetRequested=false;resetStorage=!demo;
+      pendingState=commitRow=-1;delta=0;
+      c.reset(c.now);
+      c.core.reset(c.now,1);
+      return;
+    }
+    if(delta||commitRow>=0){
+      const int id=commitRow>=0?commitRow:key/2;
+      float &v=id==0?c.food:id==1?c.energy:id==2?c.mood:c.social;
+      c.changeNeed(id,v,commitRow>=0?commitValue-int(v):delta,Creature::manual);
+      commitRow=-1;
+      if(!id&&c.food>20&&c.core.state()==creature_lab::State::Malato){
+        c.input.forzaStato=true;
+        c.input.statoForzato=creature_lab::State::Sveglio;
+      }
+      delta=0;
+    }
+    if(pendingState>=0){
+      static constexpr int order[]={9,0,1,2,3,4,5,6,7,8};
+      c.forceState(creature_lab::State(order[pendingState]));
+      c.localTest=true;
+      pendingState=-1;
+    }
+  }
   float shown=0,flightMix=0,dayMix=0,velocity=0;
   bool open=false;
   uint32_t previous=0,sampleTime=0;
@@ -136,6 +177,7 @@ struct ControlCenter {
   bool barReady=false;
   void tick(uint32_t now,const Creature &c){
     const float dt=float(now-previous);previous=now;
+    if(touch==edit&&int32_t(now-repeatAt)>=0){delta=key%2?1:-1;repeatAt=now+85;}
     const float k=smoothing(dt,65);
     auto approach=[k](float &v,bool on){float end=on?1.f:0.f;v+=(end-v)*k;if(v<.002f)v=0;if(v>.998f)v=1;};
     if(touch!=opening&&touch!=closing)approach(shown,open);
@@ -163,35 +205,130 @@ struct ControlCenter {
   bool down(int x,int y,uint32_t now){
     if(!open&&shown==0&&y>=topEdge)return false;
     startX=x;startY=lastY=y;sampleTime=now;startShown=shown;velocity=0;
-    if(!open&&y<topEdge)touch=opening;
+    key=-1;
+    if(!open&&y<topEdge){touch=opening;page=0;}
     else if(open&&y>=bottomEdge)touch=closing;
-    else if(open&&shown>.98f)touch=control(x,y);
+    else if(open&&shown>.98f){
+      if(page==1){
+        key=editKey(x,y);repeatAt=now+400;
+        if(x>=122&&x<=222&&y>=28&&y<184&&(y-28)%39<21){
+          touch=adjust;key=(y-28)/39;previewValue=barValue(x);
+        }else touch=key>=0?edit:y>=184&&y<211&&!demo&&hasSD?save:browse;
+      }else if(page==2){key=option(x,y);touch=key>=0?pick:browse;}
+      else if(page==3)touch=onReset(x,y)?resetButton:browse;
+      else {touch=control(x,y);if(touch==blocked)touch=browse;}
+    }
     else touch=blocked;
-    slide(x);return true;
+    // Il primo contatto regola il cursore solo sulla barra (x>=23): un tocco sull'icona
+    // dell'altoparlante portava il volume a 0 e lo salvava, spegnendo lo speaker al riavvio.
+    if(x>=23&&y>=(touch==volume?134:182))slide(x);
+    return true;
   }
   void move(int x,int y,uint32_t now){
-    if(touch==opening||touch==closing){
+    if(touch==adjust){previewValue=barValue(x);return;}
+    const int travel=x-startX,vertical=y-startY;
+    if(open&&shown>.98f&&touch!=opening&&
+       !(page==0&&((touch==volume&&startY>=134)||(touch==brightness&&startY>=182)))&&
+       (travel>15||travel< -15)&&travel*travel>vertical*vertical*2)touch=browse;
+    if(touch==resetButton&&(!onReset(x,y)||vertical>15||vertical< -15))touch=browse;
+    if(touch==edit){
+      if(editKey(x,y)!=key)touch=browse;
+
+    }else if(touch==opening||touch==closing){
       const int dy=y-startY,dx=x-startX;
       if((dx>0?dx:-dx)>14&&(dx>0?dx:-dx)>2*(dy>0?dy:-dy)){touch=blocked;return;}
       if(now!=sampleTime&&lastY!=y){velocity=float(y-lastY)/(now-sampleTime);sampleTime=now;lastY=y;}
       shown=Creature::clamp(startShown+float(dy)/height,0,1);
-    }else if(touch==volume||touch==brightness)slide(x);
-    else if((touch==day||touch==flight)&&control(x,y)!=touch)touch=blocked;
+    }else if((touch==volume&&startY>=134)||(touch==brightness&&startY>=182))slide(x);
+    else if((touch==day||touch==flight)&&control(x,y)!=touch)touch=browse;
   }
   void up(int x,int y,uint32_t now,bool cancel=false){
     if(!cancel)move(x,y,now);
+    if(touch==adjust){
+      if(!cancel){commitRow=key;commitValue=previewValue;}
+      touch=free;previewValue=-1;return;
+    }
     if(!cancel&&(touch==opening||touch==closing)){
       int dir=touch==opening?1:-1;
       const int travel=(y-startY)*dir;
       if(travel>=75||(travel>=25&&now-sampleTime<110&&velocity*dir>.48f))open=dir==1;
     }else if(!cancel&&touch==flight)settings.airplane=!settings.airplane;
     else if(!cancel&&touch==day)settings.light=!settings.light;
+    else if(!cancel&&touch==browse){
+      if(x-startX< -36&&page<3)++page;
+      else if(x-startX>36&&page>0)--page;
+    }else if(!cancel&&touch==edit&&repeatAt==sampleTime+400)delta=key%2?1:-1;
+    else if(!cancel&&touch==save&&y>=184&&y<211)saveEnabled=!saveEnabled;
+    else if(!cancel&&touch==resetButton&&onReset(x,y)&&
+            (x-startX)*(x-startX)+(y-startY)*(y-startY)<225){
+      resetRequested=true;open=false;
+    }
+    else if(!cancel&&touch==pick&&key==option(x,y)){pendingState=key;open=false;}
     touch=free;
+  }
+  void technical(PanelCanvas &g,const PanelPalette &p,const Creature &c) const {
+    using creature_lab::State;
+    const auto st=c.core.state();
+    const bool sleep=st==State::Dorme,meal=c.eatingAtFinger;
+    int v[]={int(c.food),int(c.energy),int(c.mood),int(c.social)};
+    if(touch==adjust)v[key]=previewValue;
+    const char* labels[]={"NUTRIMENTO","ENERGIA","UMORE","SOCIALITA"};
+    const char* rate[]={meal?"1 OGNI SEC":"1 OGNI 60 S",sleep?"1 OGNI 10 S":"1 OGNI 60 S","1 OGNI 20 S","1 OGNI 4 GIORNI"};
+    const uint32_t period[]={meal?1000u:60000u,sleep?10000u:60000u,Creature::moodPeriodMs,345600000};
+    const uint32_t elapsed[]={meal?c.mealClock:c.foodClock,c.energyClock,c.boredomClock,c.solitudeClock};
+    const bool pause[]={sleep,!(sleep||Creature::freeFlight(st)||st==State::GiocoFisico||st==State::Storm),
+                        sleep||st==State::GiocoFisico||st==State::Storm,false};
+    for(int i=0;i<4;i++){
+      const int y=28+39*i;
+      g.box(11,y,298,36,9,p.tile);
+      for(int j=0;j<2;j++){
+        const int x=j?272:15;
+        g.box(x,y+3,33,30,7,touch==edit&&key==i*2+j?p.muted:p.track);
+        g.box(x+10,y+17,13,2,1,p.ink);
+        if(j)g.box(x+15,y+12,2,12,1,p.ink);
+      }
+      g.text(58,y+6,labels[i],p.ink);
+      g.number(262,y+5,v[i],PanelPalette::vital(v[i],settings.light),2);
+      g.box(130,y+6,85,7,3,p.track);g.box(130,y+6,85*v[i]/100,7,3,p.ink);
+      g.box(125+(84*v[i]+50)/100,y+4,11,11,5,p.ink);
+      g.row(58,y+25,5,p.muted);
+      if((i==0&&meal)||(i==1&&sleep))g.line(60,y+23,60,y+27,p.muted);
+      g.text(65,y+22,rate[i],p.muted);
+      if(!c.hasHatched()||pause[i]||(i==0&&st==State::Malato&&v[i]<=1&&!meal))g.text(213,y+22,"IN PAUSA",p.muted);
+      else {
+        unsigned left=(period[i]-elapsed[i]%period[i]+999)/1000;
+        g.text(172,y+22,"FRA",p.muted);
+        if(i==3){
+          g.number(207,y+22,left/3600,p.muted);g.text(208,y+22,"H",p.muted);
+          g.number(228,y+22,left/60%60,p.muted);g.text(229,y+22,"M",p.muted);
+          g.number(249,y+22,left%60,p.muted);g.text(250,y+22,"S",p.muted);
+        }else {g.number(245,y+22,left,p.muted);g.text(249,y+22,"S",p.muted);}
+      }
+    }
+    g.box(11,185,298,24,7,p.tile);
+    g.text(21,194,"MEMORIA MICROSD",p.ink);
+    g.text(176,194,demo?"SOLO SU CORES3":!hasSD?"SD ASSENTE":saveError?"ERRORE SD":saveEnabled?"ATTIVA":"DISATTIVA",p.ink);
+    if(!demo&&hasSD){
+      g.box(266,189,34,16,8,p.track);
+      g.box(saveEnabled?286:268,191,12,12,6,p.ink);
+    }
+  }
+  void states(PanelCanvas &g,const PanelPalette &p,const Creature &c) const {
+    const char* name[]={"NASCITA","SVEGLIO","GIOCO FISICO","STORM","DORME","ANNOIATO","SPAVENTATO","MALATO","MORTO","UNISONO"};
+    const int id[]={9,0,1,2,3,4,5,6,7,8};
+    for(int i=0;i<10;i++){
+      int x=11+151*(i%2),y=28+36*(i/2);
+      bool selected=id[i]==int(c.core.state())||(!i&&int(c.core.state())==10);
+      g.box(x,y,146,32,8,selected?p.ink:touch==pick&&key==i?p.track:p.tile);
+      g.box(x+10,y+13,6,6,3,selected?p.sheet:p.track);
+      g.text(x+24,y+13,name[i],selected?p.sheet:p.ink);
+    }
   }
   void draw(uint16_t *pixels,const Creature& c) const {
     const int visible=int(height*shown+.5f);
     if(settings.light)for(int i=visible*width;i<pixelCount;++i)pixels[i]=PanelPalette::paper(pixels[i]);
     if(!visible){
+      if(c.core.state()==creature_lab::State::Morto)return;
       PanelCanvas g{pixels,0};
       g.box(144,2,32,2,1,PanelPalette::gray(settings.light?148:88));
       return;
@@ -200,6 +337,19 @@ struct ControlCenter {
     PanelCanvas g{pixels,visible-height};
     g.box(0,0,width,height,0,palette.sheet);
     status.draw(g,palette,settings.airplane,settings.light);
+    if(page==1)technical(g,palette,c);
+    else if(page==2)states(g,palette,c);
+    else if(page==3){
+      const int y=touch==resetButton?110:103;
+      g.box(96,44,128,128,64,palette.track);
+      g.box(99,47,122,122,61,PanelPalette::gray(16));
+      g.box(105,60,110,110,55,PanelPalette::rgb(104,8,15));
+      g.box(105,y-55,110,110,55,PanelPalette::rgb(255,103,84));
+      g.box(106,y-51,108,106,53,PanelPalette::rgb(218,23,34));
+      g.text(116,y-10,"RESET",65535,3);
+      g.text(100,186,"CANCELLA I PROGRESSI",palette.ink);
+    }
+    else {
     for(int i=0;i<2;++i){
       const int y=30+i*43;const float mix=i?dayMix:flightMix;
       const bool pressed=touch==(i?day:flight);
@@ -240,6 +390,8 @@ struct ControlCenter {
       g.box(171,y+21,126,6,3,palette.track);g.box(171,y+21,int(1.26f*barLength[i]+.5f),6,3,ink);
       if(!v)g.box(270,y+4,5,5,2,ink);
     }
+    }
+    for(int i=0;i<4;i++)g.box(139+12*i,214,6,6,3,page==i?palette.ink:palette.track);
     if(visible<height)g.row(0,239,width,palette.track);
     g.box(133,226,54,4,2,palette.muted);
   }

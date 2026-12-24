@@ -1,124 +1,383 @@
 #pragma once
 #include "creature_lab_core.h"
+#include "sveglio3_pcm.h"
 namespace lab {
+// Suono condiviso fra CoreS3 e preview: mono PCM16 a 22050 Hz.
+//
+// Tutte le campane sono intonate sulla reference sveglio3 (quella di Unisono):
+// misurata in Fa minore, con il Fa a circa 354 Hz. Ogni frequenza viene portata
+// alla nota più vicina della pentatonica minore di Fa (Fa La♭ Si♭ Do Mi♭), così
+// interazioni, atmosfera e Storm suonano dentro la stessa armonia di Unisono.
+// Le interazioni hanno attacco lento, coda lunga e un piccolo riverbero: eteree,
+// alte e armoniche. Storm è il tessuto di Unisono, più piano e più morbido.
 struct SwarmAudio {
-  static constexpr int rate=16000, block=512;
-  struct Accent {float hz, glide, duration, grit;};
-  float carrier=0, harmonic=0, breath=0, phase=0, drift=0;
-  float bedHz=155, level=0, air=0, sample=0;
-  float metalPhase=0,subPhase=0, padPhase=0;
-  float grainPhase=0,grainPitch=280,grainClock=0;
-  uint32_t random=37991;
-  Accent accent{};
-  int remaining=0, length=0;
-  void strike(float hz,float glide,float duration,float grit){
-    accent={hz,glide,duration,grit};
-    remaining=length=int(duration*rate);
+  static constexpr int rate=22050, block=512;
+  // Pentatonica minore di Fa (Fa ≈ 354 Hz), da 530 a 2832 Hz.
+  static constexpr int noteCount=13;
+  static float note(int i){
+    static constexpr float scale[noteCount]={530.4f,630.8f,708.0f,842.0f,945.1f,1060.8f,
+      1261.5f,1416.0f,1683.9f,1890.1f,2121.6f,2523.0f,2832.0f};
+    return scale[i<0?0:i>=noteCount?noteCount-1:i];
   }
-  static float cycle(float &position,float hz){
-    position+=hz/rate;
-    if(position>=1)position-=1;
-    return creature_lab::detail::wave(position*creature_lab::detail::Tau);
-  }
-  // Forma periodica a sette armoniche, precalcolata. Interpolazione lineare a 16 kHz.
-  static float reed(float &pos,float hz){
-    static constexpr int8_t table[128]={
-      0,25,48,70,89,104,115,122,125,125,121,116,109,101,93,86,
-      80,75,71,68,66,65,64,63,62,60,57,54,51,47,43,39,
-      36,33,31,30,29,29,30,31,31,31,31,31,29,28,26,23,
-      21,19,17,15,14,14,13,13,13,13,12,12,10,8,6,3,
-      0,-3,-6,-8,-10,-12,-12,-13,-13,-13,-13,-14,-14,-15,-17,-19,
-      -21,-23,-26,-28,-29,-31,-31,-31,-31,-31,-30,-29,-29,-30,-31,-33,
-      -36,-39,-43,-47,-51,-54,-57,-60,-62,-63,-64,-65,-66,-68,-71,-75,
-      -80,-86,-93,-101,-109,-116,-121,-125,-125,-122,-115,-104,-89,-70,-48,-25
-    };
-    pos+=hz/rate;if(pos>=1)pos-=1;
-    const float index=pos*128;
-    const int k=int(index);
-    return (table[k]+(table[(k+1)&127]-table[k])*(index-k))/125.f;
-  }
-  float bowlA=0,bowlB=0,bowlAir=0,bowlHz=330,bowlLevel=0,chord=1.5f,chordTarget=1.5f;
-  int untilPhrase=rate*3;
-  void render(int16_t *out,creature_lab::State state,bool muted){
-    // Fondali ordinati secondo State: altezza, intensità, aria, frequenza del respiro.
-    struct Bed {float hz, level, air, motion;};
-    static constexpr Bed beds[]={
-      {164,.068f,.10f,.13f},{147,.034f,.08f,.18f},{196,.105f,.62f,.85f},
-      {131,.045f,.06f,.20f},{146,.045f,.18f,.08f},{185,.074f,.53f,2.4f},
-      {139,.059f,.72f,1.3f},{110,0,0,.1f},{220,.09f,.22f,.33f},
-      {174,.036f,.12f,.10f},{174,.055f,.21f,.15f}
-    };
-    const Bed bed=beds[int(state)];
-    for(int i=0;i<block;i++){
-      const float swell=cycle(breath,bed.motion), slow=cycle(drift,.071f);
-      bedHz+=(bed.hz-bedHz)*.00031f;
-      level+=(bed.level-level)*.00035f;
-      random=random*1664525u+1013904223u;
-      const float noise=(random>>16)/32768.f-1;
-      air+=.08f*(noise-air);
-      if(--untilPhrase<=0){
-        constexpr float intervals[]={1.33333f,1.5f,1.77778f,2.25f};
-        chordTarget=intervals[(random>>24)&3];untilPhrase=rate*(3+((random>>24)%5));
-        if(state!=creature_lab::State::Morto&&state!=creature_lab::State::GiocoFisico){
-          bowlHz=bed.hz*chordTarget;bowlLevel=.13f;
-        }
-      }
-      chord+=(chordTarget-chord)*.00008f;
-      const float tone=reed(carrier,bedHz*(1+.006f*slow));
-      const float veil=reed(harmonic,bedHz*(chord+.008f*swell));
-      const float pad=cycle(padPhase,.83f+.08f*slow);
-      const float sub=reed(subPhase,bedHz*.57f);
-      const float metal=reed(metalPhase,bedHz*(2.37f+.05f*swell));
-      // Grave per le cuffie, parziali udibili anche sul piccolo trasduttore.
-      float target=level*3.1f*(.67f+.18f*swell+.15f*pad)*(.46f*sub+.52f*tone+.45f*veil+.22f*metal+bed.air*air);
-      if(state==creature_lab::State::Storm||state==creature_lab::State::Unisono){
-        const bool chorus=state==creature_lab::State::Unisono;
-        grainClock+=(chorus?8.f+3*swell:14.f+6*slow)/rate;
-        if(grainClock>=1){
-          grainClock-=1;
-          constexpr float ratios[]={1,1.125f,1.25f,1.5f,1.875f,2,2.5f,3};
-          grainPitch=(chorus?220.f:156.f)*ratios[(random>>24)%8];
-        }
-        const float window=grainClock*(1-grainClock);
-        const float sweep=chorus?1+.24f*swell:1.75f-grainClock;
-        target+=window*(.68f*reed(grainPhase,grainPitch*sweep)+.28f*noise);
-      }
-      if(remaining>0){
-        const float u=1-float(remaining)/length;
-        const float attack=u<.045f?u/.045f:1;
-        // Inviluppi RMS normalizzati dei tre riferimenti, senza campioni registrati.
-        static constexpr uint8_t contours[3][24]={{112,161,181,220,190,255,220,227,212,191,122,138,155,92,44,21,7,2,0,0,0,0,0,0},{0,0,0,2,16,86,202,24,174,71,96,111,12,255,41,103,103,12,176,17,109,190,23,3},{60,99,100,100,93,101,100,90,102,100,91,100,100,97,97,109,139,232,252,203,255,253,224,0}};
-        const auto &curve=contours[accent.grit>.49f?1:accent.glide<1?0:2];
-        const float index=u*23;
-        const int j=int(index);
-        const float grain=(curve[j]+(curve[j+1]-curve[j])*(index-j))/255.f;
-        const float note=reed(phase,accent.hz*(1+(accent.glide-1)*u)*(1+.18f*grain*metal));
-        target+=.55f*attack*(1-u)*(.36f+.64f*grain)*(note*(1-accent.grit)+accent.grit*(.43f*air+.57f*metal));
-        --remaining;
-      }
-      if(bowlLevel>.0004f){
-        const float metalPair=.54f*reed(bowlA,bowlHz)+.31f*reed(bowlB,bowlHz*1.008f)+.15f*reed(bowlAir,bowlHz*2.71f);
-        target+=metalPair*bowlLevel;
-        bowlLevel*=.99991f;
-      }
-      // Compressione morbida dei picchi prima della conversione PCM.
-      target=1.6f*target/(1+.9f*(target<0?-target:target));
-      target=target>.97f?.97f:target<-.97f?-.97f:target;
-      sample+=.40f*(target-sample);
-      out[i]=muted?0:int16_t(sample*32767);
+  static float tuned(float hz){
+    float best=note(0), distance=1e9f;
+    for(int i=0;i<noteCount;i++){
+      const float f=note(i), d=hz>f?hz/f:f/hz;
+      if(d<distance){distance=d;best=f;}
     }
+    return best;
   }
+  struct Bell {
+    float phase[4]{}, hz=708, glide=1, edge=.25f;
+    int left=0, length=1, attack=1;
+  };
+  Bell feedback, previous, atmosphere;
+  int remaining=0, repeat=0;
+  unsigned phrase=0;
+  static constexpr int sampleCount=sizeof(sveglio3)/sizeof(sveglio3[0]);
+  int mainCursor=0,fragment=0,fragmentLeft=0,fragmentLength=0;
+  float gather=0, swell=0, fraction=0, distanceGain=1;
+  bool chewing=false;
+  int nextBite=0;
+  unsigned biteIndex=0;
+
+  void newDot(int count){
+    call(false,1+count%2);
+  }
+  // Guadagno della trama fuori da Storm e Unisono.
+  float ambience=.13f;
+  creature_lab::State lastState=creature_lab::State::Morto;
+
+  // Due finestre sfalsate leggono la stessa registrazione. Il cursore
+  // principale avanza sempre di un campione, anche durante una scossa.
+  float bend=1, target=1, phase=512, accent=0, dry=1;
+  void motion(float x,float y,bool shake){
+    target=clamp(1+.26f*x-.18f*y,.67f,1.44f);
+    if(shake)accent=1;
+  }
+  float readWindow(float offset) const {
+    const float at=clamp(mainCursor+offset-512,0,sampleCount-2);
+    const int n=int(at);
+    return sveglio3[n]+(sveglio3[n+1]-sveglio3[n])*(at-n);
+  }
+  float shifted(float original){
+    bend+=(target+(2.85f-target)*accent-bend)*.0025f;
+    accent*=.99987f;
+    const float delta=bend-1;
+    const float amount=delta<0?-delta:delta;
+    dry+=(clamp(1-amount*72,0,1)-dry)*.002f;
+    if(dry>.9999f&&amount<.0001f){phase=512;return original;}
+    phase+=delta;
+    if(phase>=1024)phase-=1024;
+    if(phase<0)phase+=1024;
+    const float other=phase<512?phase+512:phase-512;
+    const float weight=(phase<512?phase:1024-phase)/512;
+    const float wet=(weight*readWindow(phase)+(1-weight)*readWindow(other))/32768.f;
+    return original*dry+wet*(1-dry);
+  }
+  static float clamp(float x,float a,float b){return x<a?a:x>b?b:x;}
+  void clip(int start,int length){
+    fragment=start;fragmentLength=fragmentLeft=length;
+  }
+  float fragmentVoice(){
+    if(!fragmentLeft)return 0;
+    const int elapsed=fragmentLength-fragmentLeft--;
+    // Frammento della reference con ingresso e coda morbidi, senza click.
+    const float env=clamp(elapsed/900.f,0,1)*clamp(fragmentLeft/3600.f,0,1);
+    return env*sveglio3[fragment++%sampleCount]/32768.f;
+  }
+
+  // Riverbero piccolo (due comb smorzati e un allpass): code lunghe e morbide
+  // per le campane. Le linee (~7 KB) sono STATICHE, condivise: Creature viene
+  // copiata sullo stack (renderView, vista 'f') e con 7 KB in più lo stack di
+  // loop() (8 KB) sforava, corrompendo la memoria -> crash in Speaker.end/NVS.
+  static constexpr int combA=1427, combB=1777, diffusion=347;
+  static inline int16_t lineA[combA]{}, lineB[combB]{}, lineC[diffusion]{};
+  static inline int ia=0, ib=0, ic=0;
+  static inline float dampA=0, dampB=0;
+  static int16_t pcm(float x){return int16_t(clamp(x,-1,1)*32767);}
+  float reverb(float x){
+    const float a=lineA[ia]/32768.f, b=lineB[ib]/32768.f;
+    dampA+=.32f*(a-dampA); dampB+=.32f*(b-dampB);   // la coda perde gli acuti
+    lineA[ia]=pcm(x+.76f*dampA); if(++ia==combA)ia=0;
+    lineB[ib]=pcm(x+.72f*dampB); if(++ib==combB)ib=0;
+    const float s=.5f*(a+b), delayed=lineC[ic]/32768.f;
+    const float w=s+.5f*delayed;
+    lineC[ic]=pcm(w); if(++ic==diffusion)ic=0;
+    return delayed-.5f*w;
+  }
+
+  static float oscillator(float &p,float hz){
+    p+=hz/rate;
+    if(p>=1)p-=1;
+    return creature_lab::detail::wave(p*creature_lab::detail::Tau);
+  }
+  static void ring(Bell &b,float hz,float glide,float seconds,float edge){
+    b=Bell{};
+    b.hz=tuned(clamp(hz,500,2000));b.glide=glide;b.edge=edge;
+    b.left=b.length=int(rate*clamp(seconds,.1f,1.6f));
+    b.attack=int(rate*(.012f+.02f*(1-edge)));
+  }
+  void audition(int hz){
+    ring(feedback,hz,1,.30f,.35f);
+    feedback.hz=hz;                         // il bip di prova resta alla frequenza chiesta
+    previous=Bell{};atmosphere=Bell{};repeat=rate;
+    remaining=feedback.left;
+  }
+  // Interazioni: campane alte e armoniche, attacco lento e coda lunga, come in Unisono.
+  void strike(float pitch,float glide,float seconds,float grit){
+    const float length=clamp(seconds*2.6f,.45f,1.4f);
+    clip(int(clamp(pitch*18,1100,14000)),int(rate*clamp(length*.8f,.25f,.9f)));
+    previous=feedback;
+    ring(feedback,780+1.9f*(pitch-150),1+(glide-1)*.15f,length,grit*.3f);
+    feedback.attack=int(rate*.045f);
+    remaining=feedback.left;
+  }
+  // Accento del gioco: il centro n sale di un grado della scala (Do, Mi♭, Fa, La♭...).
+  void chime(int step,float seconds){
+    previous=feedback;
+    ring(feedback,note(5+step),1,clamp(seconds*2.6f,.5f,1.4f),.1f);
+    feedback.attack=int(rate*.03f);
+    clip(4000+2200*step,int(rate*.5f));
+    remaining=feedback.left;
+  }
+  static float voice(Bell &b){
+    if(!b.left)return 0;
+    const int age=b.length-b.left;
+    const float tail=float(b.left--)/b.length, u=1-tail;
+    const float f=clamp(b.hz*(1+(b.glide-1)*u*.65f),500,2000);
+    const float rise=clamp(float(age)/b.attack,0,1), onset=rise*rise*(3-2*rise);
+    // Parziali armoniche (1, 2, 3) e una fondamentale appena stonata per il chorus.
+    const float a=oscillator(b.phase[0],f);
+    const float shimmer=oscillator(b.phase[3],f*1.004f);
+    const float b2=oscillator(b.phase[1],f*2.002f);
+    const float b3=f*3<4200?oscillator(b.phase[2],f*3):0;
+    return onset*tail*tail*(.30f*a+.24f*shimmer+(.20f+.08f*b.edge)*b2+(.05f+.08f*b.edge)*tail*b3);
+  }
+  int cryLeft=0,cryLength=1;
+  float throat=0,edgePhase=0,flutter=0,air=0;
+  unsigned grain=73;
+  bool glass=false;
+  void impact(bool front){
+    glass=front;cryLeft=cryLength=int(rate*(front?.42f:.33f));
+    throat=edgePhase=air=0;
+    clip(front?3600:7600,cryLength);
+  }
+  // Un solo richiamo vocale. La paura stringe la gola e spezza il fiato,
+  // il contatto gradito apre lentamente le armoniche e le lascia ricadere.
+  int callLeft=0,callLength=1;
+  bool alarmCall=false;
+  float tension=0,larynx=0,overtone=0,vibrato=0,callTail=0,fold=0,breathy=0;
+  void call(bool alarm,int step){
+    alarmCall=alarm;tension=clamp(step/3.f,0,1);
+    callLeft=callLength=int(rate*(alarm?.17f+.19f*tension:.39f+.13f*tension));
+    feedback=previous=Bell{};
+    replyLeft=0;
+    clip(alarm?3450:5600,callLength);
+  }
+  float vocal(){
+    if(!callLeft){callTail*=.92f;return callTail;}
+    const float t=1-float(callLeft--)/callLength;
+    const float u=1-t;
+    const float open=4*t*u;
+    const float tremor=oscillator(vibrato,alarmCall?29+13*tension:6+2*open);
+    grain=1664525u*grain+1013904223u;
+    const float noise=float(grain>>16)/32768.f-1;
+    breathy+=.35f*(noise-breathy);
+    float hz,env,edge;
+    if(alarmCall){
+      const float catchBreath=clamp(16*t,0,1)*(.22f+.78f*u);
+      hz=500+126*tension+catchBreath*(240+390*tension)+tremor*(32+42*tension)*u+105*breathy;
+      env=clamp(t*36,0,1)*u*(.84f+.16f*tremor)*(.31f+.13f*tension);
+      edge=.36f*u;
+    }else{
+      hz=475+54*tension+(186+84*tension)*open+15*open*tremor+25*breathy;
+      env=clamp(t*12,0,1)*u*(.26f+.05f*tremor);
+      edge=.10f+.15f*open;
+    }
+    const float sub=oscillator(fold,hz*(alarmCall?.527f:.502f)+tremor*9);
+    const float a=oscillator(larynx,hz*(1+sub*(alarmCall?.21f:.078f)));
+    const float b=oscillator(overtone,hz*(alarmCall?2.08f+.16f*u:2.012f-.018f*t));
+    const float vowel=(.51f-edge*.35f)*a+edge*b+.19f*(3*a-4*a*a*a)
+                      +.09f*sub+.12f*sub*b+breathy*(alarmCall?.5f:.22f);
+    callTail+=.68f*(env*vowel-callTail);
+    return callTail;
+  }
+  void flinch(bool calm){call(!calm,1);}
+  float cry(){
+    if(!cryLeft)return 0;
+    const float t=1-float(cryLeft--)/cryLength;
+    const float e=clamp(t*100,0,1)*(1-t)*(1-t);
+    // Urto secco, tensione verso l'alto e discesa ruvida senza scala di note.
+    grain=1664525u*grain+1013904223u;
+    const float noise=float(grain>>16)/32768.f-1;
+    air+=.39f*(noise-air);
+    const float hz=(glass?650:510)+870*clamp(t*7,0,1)*(1-t)*(1-t)+air*90;
+    const float a=oscillator(throat,hz),b=oscillator(edgePhase,1.93f*hz);
+    return e*(.37f*a+.19f*b+.62f*air*clamp(1-10*t,0,1));
+  }
+  int replyLeft=0,replyStep=0,breathIndex=0;
+  float replyPos=0,snorePhase=0,rasp=0,throatPhase=0,chewPhase=0;
+  float chorusPhase=0, pressure=0;
+  void comfort(int step){
+    call(false,step);replyStep=step;replyLeft=rate*3/4;replyPos=1800;
+    feedback=previous=Bell{};
+  }
+  float response(){
+    if(!replyLeft)return 0;
+    float t=1-float(replyLeft--)/(rate*3/4);
+    replyPos+=.83f+.14f*replyStep+.24f*creature_lab::detail::wave(3.14159f*t);
+    int n=int(replyPos);
+    return (sveglio3[n]+(replyPos-n)*(sveglio3[n+1]-sveglio3[n]))/32768.f*
+           clamp(18*t,0,1)*clamp(2-2*t,0,1)*(.28f+.08f*replyStep);
+  }
+  float breath(){
+    // Ciclo di cinque secondi, stessa fase della luce nel sonno.
+    float u=float(breathIndex)/(rate*5);
+    if(++breathIndex==5*rate)breathIndex=0;
+    // Due vocali morbide, con una pausa e una piccola vibrazione solo a fine respiro.
+    const float a=clamp(u/.42f,0,1),b=clamp((u-.49f)/.37f,0,1);
+    const float rise=4*a*(1-a),fall=4*b*(1-b);
+    const float wobble=oscillator(rasp,6.1f+1.9f*a);
+    const float lift=rise*rise, release=fall*fall;
+    const float pitch=508+94*lift-61*b+9*release*wobble;
+    const float vowel=oscillator(snorePhase,pitch);
+    const float halo=oscillator(throatPhase,2.008f*pitch+5*lift);
+    const float grain=sveglio3[2200+int(u*51000)]/32768.f;
+    return (.072f*lift+.046f*release*(1+.19f*wobble))*(vowel+.31f*halo)
+           +(.26f*lift+.14f*release)*grain;
+  }
+  // Una sola voce, quattro controlli normalizzati e smussati per blocco.
+  struct Needs {float food=.8f,energy=1,mood=.9f,social=.65f;} goal,level;
+  float tone=0,fatiguePhase=0,stomachPhase=0,stomachPitch=0,stomachGrain=0;
+  void needs(float f,float e,float m,float s){
+    goal={clamp(f*.01f,0,1),clamp(e*.01f,0,1),clamp(m*.01f,0,1),clamp(s*.01f,0,1)};
+  }
+  float hungerVoice(float hunger){
+    if(hunger<=.001f){stomachPhase=0;return 0;}
+    // Due contrazioni irregolari, con estremi a zero per evitare click.
+    stomachPhase+=(.118f+.23f*hunger)/rate;
+    if(stomachPhase>=1)stomachPhase-=1;
+    const float t=stomachPhase/(.118f+.23f*hunger);
+    if(t>.72f)return 0;
+    const float a=clamp(t/.43f,0,1), b=clamp((t-.46f)/.26f,0,1);
+    const float env=4*a*(1-a)+2.5f*b*(1-b);
+    const float folds=oscillator(stomachGrain,19-7*a+4*b);
+    const float larynx=oscillator(stomachPitch,575-215*a+102*b+42*folds);
+    const float body=larynx*(.72f+.28f*folds)+.33f*(2*larynx*larynx-1);
+    return .145f*hunger*env*env*body;
+  }
+  void render(int16_t *out,creature_lab::State state,bool muted){
+    using creature_lab::State;
+
+
+    const bool animated=state==State::Storm||state==State::Unisono;
+    const bool sick=state==State::Malato, anxious=sick||state==State::Spaventato;
+    if(state!=lastState){
+      breathIndex=0;tone=0;swell=chorusPhase=pressure=0;
+      if(state==State::Dorme||state==State::Morto)callLeft=replyLeft=0;
+      if(anxious)atmosphere=feedback=previous=Bell{};
+      if(!sick)cryLeft=0;
+      mainCursor=0;fraction=0;repeat=1;phrase=0;
+      bend=dry=1;phase=512;
+      if(state!=State::Unisono)accent=0;
+      if(animated){feedback=previous=atmosphere=Bell{};fragmentLeft=0;}
+      lastState=state;
+    }
+    // Stessa registrazione, diverse altezze e articolazioni.
+    static constexpr float playback[]={1,1.5f,1, .75f,.667f,1.06f,.89f,1,1,.84f,1.125f};
+    const float step=playback[int(state)];
+    const bool alive=state!=State::Morto&&state!=State::Nessuno&&state!=State::Nascita;
+    const bool resting=state==State::Dorme;
+    const float follow=.095f; // circa 230 ms a 22050 Hz
+    level.food+=follow*(goal.food-level.food);
+    level.energy+=follow*(goal.energy-level.energy);
+    level.mood+=follow*(goal.mood-level.mood);
+    level.social+=follow*(goal.social-level.social);
+    float tired=alive?1-level.energy:0;
+    const float hunger=alive&&!resting?clamp(1-2*level.food,0,1):0;
+    const float bright=alive?level.mood:1;
+    const float cutoff=.085f+.78f*bright*bright;
+    const float echo=alive?.34f*level.social:0;
+    for(int i=0;i<block;i++){
+      float mouth=0;
+      if(chewing){
+        if(--nextBite<=0){++biteIndex;nextBite=rate*136/1000;chewPhase=0;}
+        const float u=1-float(nextBite)/(rate*136/1000);
+        const float envelope=clamp(u*14,0,1)*clamp((.76f-u)*2,0,1);
+        const float h=oscillator(chewPhase,1020-550*u+30*(biteIndex%3));
+        const int n=3300+(biteIndex%7)*815+int(u*2450);
+        mouth=envelope*(.102f*h+.50f*sveglio3[n]/32768.f);
+      }else nextBite=0;
+      // Il fondo non scandisce note ripetute. Le voci brevi appartengono ai gesti.
+      float source=0;
+      if(state!=State::Morto){
+        const int next=mainCursor+1==sampleCount?0:mainCursor+1;
+        source=(sveglio3[mainCursor]+fraction*(sveglio3[next]-sveglio3[mainCursor]))/32768.f;
+        if(animated)source=shifted(source);
+        if(state==State::Storm){
+          // Una pulsazione per ogni respiro della nube (1,5 s).
+          const float tide=.5f+.5f*oscillator(swell,2.f/3);
+          const float echo=sveglio3[(mainCursor+sampleCount-3860)%sampleCount]/32768.f;
+          source=(.71f+.26f*tide)*source+(.17f+.20f*gather)*echo;
+        }else if(state==State::Unisono){
+          // Le ottave e la quinta si aprono sul battito comune a 90 bpm.
+          const float beat=.5f+.5f*oscillator(swell,1.5f);
+          const float crest=beat*beat*beat;
+          const float arc=.5f+.5f*oscillator(chorusPhase,.75f);
+          const float fifth=sveglio3[(mainCursor*3/2+2700)%sampleCount]/32768.f;
+          const float high=sveglio3[(mainCursor*2+5200)%sampleCount]/32768.f;
+          const float wide=sveglio3[(mainCursor+sampleCount-7000)%sampleCount]/32768.f;
+          const float mass=(1.03f+.30f*crest)*source+(.37f+.28f*arc)*fifth+
+            (.22f+.45f*crest+.19f*accent)*high+.28f*wide;
+          pressure+=.08f*(mass-pressure);
+          const float full=mass+.20f*(mass-pressure);
+          source=full/(1+.38f*(full<0?-full:full));
+        }
+        // La voce stanca cede e ondeggia senza spostare il battito radio.
+        const float sway=oscillator(fatiguePhase,.47f+1.24f*tired);
+        float playbackStep=step;
+        if(!animated)playbackStep*=1-.16f*tired+.052f*tired*tired*sway;
+        source*=1-.16f*tired*(1-sway);
+        if(anxious){
+          const float tremor=oscillator(flutter,sick?8.7f:2.1f);
+          playbackStep+=tremor*(sick?.060f:.026f);
+          source*=.84f+.16f*tremor;
+        }
+        if(alive){
+          // Risposta della stessa registrazione, 158 ms più indietro.
+          const int past=mainCursor>=3484?mainCursor-3484:sampleCount+mainCursor-3484;
+          source=(1-.35f*echo)*source+echo*sveglio3[past]/32768.f;
+          if(resting)source=.045f*source+breath()*(1-.12f*tired*(1-sway));
+          tone+=cutoff*(source-tone);
+          source=tone+(.10f+.37f*bright)*(source-tone);
+          source*=(.77f+.23f*bright)*(.78f+.22f*level.food);
+        }
+        fraction+=playbackStep;
+        mainCursor+=int(fraction);fraction-=int(fraction);
+        if(mainCursor>=sampleCount)mainCursor-=sampleCount;
+      }
+      const float detail=.30f*voice(feedback)+.08f*voice(previous)+
+                         (animated?.10f:ambience)*voice(atmosphere)+.45f*fragmentVoice();
+      const float bells=1.f*detail+.8f*reverb(detail);
+      const float bed=state==State::Unisono?1.12f:state==State::Storm?.76f:state==State::Annoiato?.23f:state==State::Dorme?.26f:.56f;
+      float mix=distanceGain*(bed*(animated?1:.87f+ambience)*source+(animated?.36f:.75f)*bells)
+               +mouth+cry()+response()+vocal()*(.52f+.48f*distanceGain);
+      if(resting)mix=source+.06f*detail;
+      else mix+=hungerVoice(hunger)*(chewing?.12f:1.f)*(animated?.32f:1.f);
+      low+=.057f*(mix-low); // passa-alto a circa 200 Hz, prima della conversione mono PCM16
+      out[i]=muted?0:int16_t(32767*clamp(mix-low,-.98f,.98f));
+    }
+    remaining=feedback.left;
+  }
+  float low=0;
   void transition(creature_lab::State state){
-    static constexpr Accent cues[]={
-      {176,.79f,.66f,.29f},{188,.87f,.37f,.35f},{203,.46f,.92f,.62f},
-      {262,.50f,.85f,.04f},{196,.75f,.43f,.16f},{283,.53f,.32f,.64f},
-      {246,.57f,.59f,.42f},{196,.37f,1.10f,.15f},{208,1.08f,.94f,.45f},
-      {175,1.12f,.43f,.07f},{220,1.17f,.22f,.18f}
-    };
-    const auto cue=cues[int(state)];
-    bowlHz=state==creature_lab::State::Nessuno?349.f:cue.hz*1.5f;
-    bowlLevel=state==creature_lab::State::Morto?0:state==creature_lab::State::Nessuno?.40f:.19f;
-    strike(cue.hz,cue.glide,cue.duration,cue.grit);
+    if(state==creature_lab::State::Dorme){fragmentLeft=0;feedback=previous=Bell{};return;}
+    if(state==creature_lab::State::Malato||state==creature_lab::State::Spaventato){flinch(false);return;}
+    static constexpr int notes[]={295,440,523,190,228,698,349,175,784,220,330};
+    repeat=1;
+    strike(notes[int(state)],state==creature_lab::State::Spaventato?.68f:1.04f,
+           state==creature_lab::State::Morto?.48f:.31f,.38f);
   }
 };
 }

@@ -162,7 +162,7 @@ footer{margin-top:8px;font-size:11px}
             <path d="M108 204V222"/><path d="M45 243H34V116H45"/>
             <path d="M352 122V164"/><path d="M295 175L155 117"/>
             <path d="M295 203L155 236"/>
-            <path d="M408 181H451"/>
+            <path d="M408 181H451"/><path d="M320 204V289H154V317"><title>Storm → Unisono: pressione di 2,5 s e risposta di un altro dispositivo</title></path>
             <path d="M430 248H451"/><path d="M451 229H439V275H28V105H45"/>
             <path d="M549 238H576"/>
             <path d="M185 67Q185 84 154 91"/><path d="M144 281V309"/><path d="M72 309V294"/>
@@ -174,16 +174,18 @@ footer{margin-top:8px;font-size:11px}
       <section aria-label="Telemetria dei gesti" style="display:block"><h3>Gesti e tempi attivi</h3><output id="gesture-meter"></output></section>
       <details class="monitor-rules" open>
         <summary>Condizioni delle transizioni</summary>
+        <p>Trascina dal bordo superiore. Scorri a sinistra per modificare i valori trascinando le barre o con i tasti − e +, poi ancora a sinistra per provare uno stato. La memoria su microSD è disponibile sul CoreS3. L’Unisono del menu è una prova locale.</p>
         <ul>
-          <li>Sveglio → Gioco fisico con Gioco ed energia &gt; 30. Gioco fisico → Storm al quinto battito corretto consecutivo, senza un’attesa aggiuntiva. Il cuore attende il primo battito a tempo. Dopo 10 s senza tap né scosse leggere torna Sveglio.</li>
-          <li>Sveglio → Annoiato dopo almeno 5 min con umore &lt; 40. Dopo 2 min, Annoiato → Sveglio con umore &lt; 40, altrimenti → Gioco fisico.</li>
-          <li>Da 100 di energia un pallino si posa ogni 60 s. Sotto 30 lo sciame dorme. Guadagna 1 energia ogni 10 s di sonno e si sveglia a 100. Tocca per svegliarlo prima. Dopo 16 s di Storm lo sciame torna Sveglio. Un tocco durante Storm lo spaventa.</li>
-          <li>Dalla schiusa, un punto nutrimento corrisponde a un pallino. Si consuma un punto ogni 10 s mentre è attivo. Nel sonno il nutrimento è sospeso. In Sveglio e Annoiato, umore −1 ogni 20 s e socialità −1 ogni 30 s. Carezza: umore +5, socialità +1. Voce vicina: socialità +3. Storm riuscito: energia −20, umore +20, nutrimento +20. Ingresso in Unisono: socialità +8.</li>
-          <li>Due tap da Sveglio entro 300 ms o una scossa forte spaventano. Servono 3 carezze distinte. Ogni carezza riporta un gruppo verso il nuoto di Sveglio e rinnova i 20 s disponibili; ogni 10 s di paura perde 10 di umore e dopo 20 s entra in Malato. In gioco anche la scossa forte batte il ritmo. In Spaventato tre tap portano a Malato. Nel sonno una forte inclinazione mantenuta per 220 ms spaventa. Tre tap fuori tempo consecutivi provocano 250 ms di tremore rosso e poi Spaventato.</li>
-          <li>In Salute → Malato con nutrimento &lt; 20 oppure energia ≤ 10. In Malato ogni carezza stabilizza un individuo. Per riprendere servono almeno tre cure e un individuo stabilizzato per ciascuno colpito. Dopo la cura ci sono 30 s per tornare ad almeno 20 di nutrimento giocando. Durante la malattia, ogni 10 s un altro punto si arrossa e lo sciame perde 10 di umore ed energia. Il consumo di nutrimento resta di un punto ogni 10 s. A zero in uno dei tre valori entra in Morto. Sul fondo i punti perdono progressivamente il tremore e si spengono.</li>
-          <li>Una carezza richiede uno spostamento di oltre 40 pixel complessivi sui due assi e un contatto di almeno 270 ms. Viene riconosciuta al rilascio, sia nella preview sia sul CoreS3. Il pulsante Carezza simula il gesto completo. Una carezza circolare vale anche tornando al punto di partenza. Un dito fermo attira i pallini in circa 2 s.</li>
-          <li>Il cuore pulsa ogni 1,08 s. La tolleranza iniziale è ±240 ms, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. Ogni centro vale 2 di nutrimento; ogni vittoria vale altri 20 punti di nutrimento e colora fino a 5 pallini del colore giocato (massimo 100 individui).</li>
-          <li>A ogni nascita il conteggio dei colori riparte da zero. Ogni vittoria aggiunge cinque pallini del turno. La copertura fisica richiede 0,9 s di prossimità. Togliendo la mano il sonno continua. In Storm il colore del turno domina la nube insieme ai colori già acquisiti e rientra dal secondo 13 al 16. In Unisono tre masse pulsano ogni due battiti a 90 bpm; il cooldown iniziale è 4 minuti. Il tocco attiva o silenzia il suono.</li>
+          <li>Sveglio o Annoiato → Gioco fisico con Gioco ed energia &gt; 30. Gioco fisico → Storm al quinto battito corretto consecutivo, senza un’attesa aggiuntiva. Il cuore attende il primo battito a tempo. Dopo 10 s senza tap né scosse leggere torna Sveglio.</li>
+          <li>La voce si fa più scura con umore basso e più instabile con poca energia. La socialità aumenta l’eco. Sotto 50 di nutrimento si sente un brontolio intermittente che si attenua durante il pasto.</li>
+          <li>Umore −1 ogni 20 secondi, sospeso durante il sonno, il gioco e Storm. Da 50 il volo rallenta e le scie sfumano. Sotto 20 entra in Annoiato senza scie. A zero si ferma. Tocca il pallino colorato per giocare anche da Annoiato.</li>
+          <li>Da 100 di energia un gruppo si posa ogni 60 s. Sotto 30 lo sciame dorme. Guadagna 1 energia ogni 10 s di sonno e si sveglia a 100. Tocca per svegliarlo prima. Dopo 16 s di Storm lo sciame torna Sveglio. Un tap breve durante Storm lo spaventa. Una pressione di 2,5 s richiama i pallini e invita un altro dispositivo. Puoi sollevare il dito: se arriva una risposta entro 5 s inizia Unisono; altrimenti Storm prosegue fino al suo termine.</li>
+          <li>Alla nascita 80 punti e 240 pallini. Nutrimento −1 al minuto fuori dal sonno e dai pasti. In Sveglio, Annoiato e Malato tieni il dito fermo per guadagnare un punto al secondo fino a 100 (300 pallini). Ogni vittoria dà 10 di umore e costa 20 di energia e 10 di nutrimento. Socialità +8 in Unisono, −1 ogni 4 giorni di simulazione.</li>
+          <li>Un tap fa arretrare lo sciame per un istante. Tre tap distanti al massimo 800 ms tra loro o una scossa forte lo spaventano. Rimane in fondo e trema. Ogni carezza lo avvicina. Alla terza torna Sveglio. Nel sonno una forte inclinazione mantenuta per 220 ms lo spaventa. Nel gioco le scosse battono il ritmo e tre tap fuori tempo consecutivi lo spaventano.</li>
+          <li>Con nutrimento ≤20 entra in Malato. A ogni urto si perde un punto di nutrimento. L’ultimo resta fino al limite di un’ora. Tieni il dito fermo fino a 21 per curarlo. Dopo un’ora di malattia continua lo sciame muore. Una scossa dopo la morte riavvia la nascita.</li>
+          <li>Una carezza richiede uno spostamento di oltre 40 pixel complessivi sui due assi e un contatto di almeno 270 ms. Viene riconosciuta al rilascio, sia nella preview sia sul CoreS3. Il pulsante Carezza simula il gesto completo. Una carezza circolare vale anche tornando al punto di partenza. Un dito fermo attira i pallini nel primo secondo.</li>
+          <li>Il primo ritmo è regolare (1,08 s). Dopo ogni vittoria cambia, fino ad alternare colpi lunghi e brevi. La tolleranza iniziale è ±240 ms, regolabile nei parametri ritmo. Dopo il primo centro, un errore o un’omissione azzera la serie una volta. La vittoria colora fino a 5 pallini del colore giocato (massimo 300 individui).</li>
+          <li>A ogni nascita il conteggio dei colori riparte da zero. Il gioco cambia il colore dei pallini. Per aumentarne il numero tieni il dito fermo da Sveglio. La copertura fisica richiede 0,9 s di prossimità. Togliendo la mano il sonno continua. In Storm il colore del turno domina la nube insieme ai colori già acquisiti e rientra dal secondo 13 al 16. In Unisono tre masse pulsano ogni due battiti a 90 bpm; il cooldown iniziale è 4 minuti. Il tocco attiva o silenzia il suono.</li>
           <li>Alla nascita e dopo la rinascita, tocca tre volte l’uovo oppure scuotilo una volta. Lo sciame ricopre e mangia i granuli caduti sul bordo inferiore e diventa Sveglio. In Morto scuoti una volta per far tornare l’uovo. L’invito esterno è simulato. Richiede energia &gt; 80 e cooldown scaduto. Unisono dura 8 s iniziali, poi riprende lo stato precedente.</li>
         </ul>
       </details>
@@ -224,19 +226,21 @@ footer{margin-top:8px;font-size:11px}
     const {instance,module} = await WebAssembly.instantiate(bytes, {env: {sinf: Math.sin, cosf: Math.cos}});
     const w = instance.exports;
     const practice=(await WebAssembly.instantiate(module,{env:{sinf:Math.sin,cosf:Math.cos}})).exports;
-    let practiceTime=0;
+    let practiceTime=0,stormDemo=0;
     const isPractice=state=>[0,1,2,3,4,5,6,7,8,9].includes(state);
     function startPractice(state){
       const origin=Math.floor(performance.now());
       practice.reset(origin);
+      if(state===2)practice.param(90,stormDemo++);
       for(let i=1;i<=practice.get(51);i++){practice.contact_at(160,120);practice.step(origin+i*200);}
       practiceTime=origin+practice.get(51)*200+8000;
       practice.step(practiceTime);
+      practice.param(73,w.get(52)/5);
       if(state===0)return;
-      if(state===4){practice.param(2,38);practiceTime+=300000;practice.step(practiceTime);return;}
-      if(state===7){practice.param(2,0);practice.step(practiceTime);return;}
+      if(state===4){practice.param(2,12);practice.step(practiceTime);return;}
+      if(state===7){practice.param(0,20);practice.step(practiceTime);practiceTime+=practice.get(60);practice.step(practiceTime);return;}
       if(state===8){practice.param(1,100);practice.gesture(7);practice.step(practiceTime);return;}
-      if(state===6){practice.gesture(1);practice.step(practiceTime);practiceTime+=20000;practice.step(practiceTime);return;}
+      if(state===6){practice.param(0,20);practice.step(practiceTime);return;}
       if(state===3||state===5){practice.gesture(state===3?3:1);practice.step(practiceTime);return;}
       practice.gesture(6); practice.step(practiceTime);
       if(state===2){
@@ -299,7 +303,7 @@ footer{margin-top:8px;font-size:11px}
       if (target.textContent !== String(value)) target.textContent = value;
     };
     const displayedEngine=()=>isPractice(inspectedState)?practice:w;
-    const causes=['Valore iniziale','Tempo trascorso','Battito a tempo','Storm riuscito','Attività','Sonno','Paura','Malattia','Carezza','Voce vicina','Tempo in solitudine','Tempo in veglia tranquilla','Incontro in Unisono','Cursore manuale'];
+    const causes=['Valore iniziale','Tempo trascorso','Battito a tempo','Storm riuscito','Attività','Sonno','Paura','Malattia','Carezza','Voce vicina','Tempo in solitudine','Tempo senza gioco','Incontro in Unisono','Cursore manuale','Pasto al dito'];
     const needRows=['Nutrimento','Energia','Umore','Socialità'].map(name=>{
       const row=document.createElement('li');
       find('need-changes').append(row);
@@ -348,7 +352,7 @@ footer{margin-top:8px;font-size:11px}
         if(row.textContent!==label)row.textContent=label;
       });
       const running=live&&(inspectedState===null||isPractice(inspectedState))&&!([3,7,9,10].includes(state));
-      write('food-countdown',running?food+' pallini · prossimo consumo fra '+Math.ceil((10000-engine.get(70))/1000)+' s':'Consumo di nutrimento sospeso');
+      write('food-countdown',live&&engine.get(77)>=0?(food>=100?'Sazio · 300 pallini':(state===6?'Cura · '+(21-food)+' punti mancanti':'Pasto al dito')+' · +1 fra '+((1000-engine.get(77))/1000).toFixed(1)+' s'):running?(state===6&&food===1?1:state===2?3*Math.round(2048*food/100):state===8?Math.min(2048,24*food):3*food)+' pallini · prossimo consumo fra '+Math.ceil((60000-engine.get(70))/1000)+' s':'Consumo di nutrimento sospeso');
       const scale = find('mood-scale');
       if (scale.getAttribute('aria-valuenow') !== String(mood)) {
         scale.setAttribute('aria-valuenow', mood);
@@ -441,7 +445,7 @@ footer{margin-top:8px;font-size:11px}
       canvas.style.filter='brightness('+((18+2.37*brightness)/255)+')';
       if(save){try{localStorage.setItem(storageKey,String(device));}catch{}}
     }
-    settingsChanged(device,false);
+    settingsChanged(device & ~(1<<16),false);
     function setVolume(event){settingsChanged((device&~255)|Number(event.currentTarget.value),true);}
     volume.oninput=displayVolume.oninput=setVolume;
     function showAudio(enabled){
@@ -490,9 +494,9 @@ footer{margin-top:8px;font-size:11px}
       const beat=find('beat-button');
       beat.classList.toggle('beat-cue',w.core_state()===1&&phase===2&&!!w.get(50));
       write('rhythm-phase',(phase===2?'Segui il cuore con un tap o una scossa leggera':phases[phase])+' · '+outcomes[w.get(24)]);
-      write('rhythm-pattern',phase===2 ? 'Un battito ogni '+w.get(25)+' ms · ultimo intervallo '+(w.get(28)||'—')+' ms' : phase ? 'Motivo '+w.get(25)+' / '+w.get(26)+' ms · accento '+w.get(46)+
+      write('rhythm-pattern',phase===2 ? 'Livello '+(1+w.get(52)/5)+' · '+[0,1,2,3].map(i=>i===w.get(97)?'['+w.get(93+i)+']':w.get(93+i)).join(' / ')+' ms · ultimo intervallo '+(w.get(28)||'—')+' ms' : phase ? 'Motivo '+w.get(25)+' / '+w.get(26)+' ms · accento '+w.get(46)+
         ' · rilevati '+(w.get(27)||'—')+' / '+(w.get(28)||'—')+' ms' : (w.core_state()===1?'Tocca il display o scuoti a ogni pulsazione.':'Avvia Gioco oppure fai tre scosse leggere.'));
-      write('rhythm-progress',stages[w.get(29)]+' · '+(1+w.get(29))+(w.get(29)?' nodi':' nodo')+' · battiti '+w.get(30)+'/'+w.get(71)+' · pallini guadagnati '+w.get(52)+
+      write('rhythm-progress',stages[w.get(29)]+' · '+(1+w.get(29))+(w.get(29)?' nodi':' nodo')+' · battiti '+w.get(30)+'/'+w.get(71)+' · pallini colorati '+w.get(52)+
         (phase===3?' · pausa '+(w.get(31)/1000).toFixed(1)+' s':''));
       const cooldown=w.get(42), source=w.get(43);
       write('encounter-reading',(w.core_state()===8?(source===1?'Unisono interno':'Unisono esterno simulato'):(invites[w.get(44)]||'Inviti locali simulati'))+
@@ -504,7 +508,7 @@ footer{margin-top:8px;font-size:11px}
       while(nextAudioTime<audio.currentTime+.052){
         const address=w.sound_block();
         const pcm=new Int16Array(w.memory.buffer,address,512);
-        const buffer=audio.createBuffer(1,pcm.length,16000);
+        const buffer=audio.createBuffer(1,pcm.length,w.sound_rate());
         const channel=buffer.getChannelData(0);
         for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;
         const source=audio.createBufferSource();
@@ -522,10 +526,10 @@ footer{margin-top:8px;font-size:11px}
       ['Nutrimento', 0, 100, 1], ['Energia', 0, 100, 1],
       ['Umore', 0, 100, 1], ['Socialità', 0, 100, 1],
       ['Elasticità delle corone', 0, 1, .01], ['Velocità', .1, 3, .05],
-      ['Sensibilità alla direzione', 0, 1, .01], ['Gravità X', -1, 1, .01], ['Gravità Y', -1, 1, .01],
+      ['Sensibilità alla direzione', 0, 1, .01], ['Gravità X', -1, 1, .01], ['Gravità Y', -1, 1, .01], ['Velocità di rotazione', -1, 1, .01],
     ];
     for (const [index, [name, min, max, step]] of specs.entries()) {
-      const id = index === 8 ? 11 : index;
+      const id = index === 9 ? 91 : index === 8 ? 11 : index;
       const label = document.createElement('label');
       const title = document.createElement('span');
       const value = document.createElement('span');
@@ -690,15 +694,18 @@ footer{margin-top:8px;font-size:11px}
         ? ' · Tocchi sulla bolla '+displayed.get(21)+'/'+displayed.get(51) : '';
       write('core-status',status+eggStatus);
       const st=displayed.core_state(), remaining=ms=>Math.ceil(ms/1000)+' s';
-      const expected=['Tocca il pallino colorato più grande per giocare','Segui il cuore con un tap o una scossa leggera','Tocca per spaventare lo sciame','Tocca per svegliare','Invita lo sciame al gioco','Accarezza per richiamare un gruppo','Accarezza per stabilizzare un individuo','Scuoti per far tornare l’uovo','Tocca per attivare o silenziare il suono','Tocca la bolla','Tocca tre volte o scuoti una volta per la schiusa'];
+      const expected=['Tocca il pallino colorato più grande per giocare','Segui il cuore con un tap o una scossa leggera','Tap breve per spaventare · tieni premuto 2,5 s per invitare in Unisono','Tocca per svegliare','Invita lo sciame al gioco','Accarezza per richiamare un gruppo','Tieni il dito fermo fino a 21 pallini','Scuoti per far tornare l’uovo','Tocca per attivare o silenziare il suono','Tocca la bolla','Tocca tre volte o scuoti una volta per la schiusa'];
       const signals=[expected[st],'Ultimo gesto: '+(gestures[displayed.get(59)]||'nessuno')];
-      if(st===0)signals.push('Invito '+['arancione','giallo','verde','azzurro','rosa','viola'][displayed.get(72)],displayed.get(56)?'Primo tap · finestra di 300 ms':'Doppio tap entro 300 ms per spaventare');
+      if(st===0||st===4)signals.push('Invito '+['arancione','giallo','verde','azzurro','rosa','viola'][displayed.get(72)],'Tap '+displayed.get(56)+'/3 · massimo 800 ms tra i tocchi · arretramento '+Math.round(100*displayed.get(78))+'%');
+      if(st===2&&displayed.get(81))signals.push('In attesa di risposta · usa Invito a Unisono simulato per rispondere');
+      else if(st===2&&displayed.get(82)>.02)signals.push('Raccolta al dito '+Math.round(100*displayed.get(82))+'%');
+      if(st===8)signals.push('Gravità X e Y · sinistra e giù più grave, destra e su più acuto · scossa per il picco acuto');
       if(st===1)signals.push('Tap fuori tempo consecutivi '+displayed.get(74)+'/3');
       if(st===0&&displayed.get(76)>.03)signals.push('Curiosità al dito '+Math.round(100*displayed.get(76))+'%');
-      if(st===5)signals.push('Tap di agitazione '+displayed.get(75)+'/3','Gruppi in recupero '+displayed.get(53)+'/'+displayed.get(54),'Malattia fra '+remaining(displayed.get(55))+' senza carezze');
-      if(st===6)signals.push('Individui stabilizzati '+displayed.get(60)+'/'+displayed.get(61));
+      if(st===5)signals.push('Arretramento '+Math.round(100*displayed.get(78))+'%','Gruppi in recupero '+displayed.get(53)+'/'+displayed.get(54));
+      if(st===6)signals.push('Avvicinamento '+Math.round(100*displayed.get(76))+'%','Per guarire mancano '+Math.max(0,21-displayed.get(0))+' punti','Tempo residuo '+Math.ceil(displayed.get(79)/60000)+' min');
       if(st===8)signals.push(displayed.get(39)?'Suono silenziato':'Suono attivo');
-      if([5,6].includes(st))signals.push('Prossimo calo dei bisogni fra '+remaining(10000-displayed.get(58)));
+      if([0,4,5,6,8].includes(st)&&displayed.get(2)>0)signals.push('Umore −1 fra '+remaining(displayed.get(92)-displayed.get(58)));
       if([0,1,2,3,4].includes(st))signals.push('Prossimo punto energia fra '+remaining((st===3?10000:60000)-displayed.get(57)));
       write('gesture-meter',!live||(!interactive&&inspectedState!==null)?'Vista di confronto · gesti sospesi':signals.join(' · '));
       updateMonitor(live);

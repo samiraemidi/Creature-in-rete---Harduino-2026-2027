@@ -13,6 +13,31 @@ inline float unit(int i,int salt){
     v^=v>>16; v*=2246822519u; v^=v>>13;
     return float(v&65535u)/65535.f;
 }
+// z negativo è il fondo della stanza. La camera resta al centro della faccia aperta.
+inline float flightZ(int i,float t){
+    return -.32f+.68f*wave(i*2.39996f+t*(.57f+.06f*(i%9)))+.19f*wave(t*.93f+i*.71f);
+}
+inline float perspective(float z){return 1/(1-.43f*z);}
+inline float depthLight(float z){
+    const float l=.79f+.33f*z;return l<.24f?.24f:l>1?1:l;
+}
+inline Rgb distanceTint(Rgb ink,float z){
+    if(z>=0)return ink;
+    const float gray=(ink.r+2.f*ink.g+ink.b)*.25f;
+    const float haze=z< -1.5f?.3f:-.2f*z;
+    return {uint8_t(ink.r+(gray-ink.r)*haze),uint8_t(ink.g+(gray-ink.g)*haze),
+            uint8_t(ink.b+(gray-ink.b)*haze)};
+}
+inline Point project(Point p,float z){
+    const float k=perspective(z);return {p.x*k,p.y*k};
+}
+// In fondo alla stanza il banco rimane unito e vibra sul posto.
+inline Point trembling(int i,float t){
+    const float a=i*2.39996f+.12f*wave(t*1.6f+i);
+    const float r=10+59*unit(i,2);
+    return {r*wave(a)+7*wave(t*31+i*3.1f)+4*wave(t*20),
+            .77f*r*wave(a+Tau/4)+7*wave(t*36+i)+3*wave(t*23)};
+}
 inline Point orbit(int i,float t){
     // Fasci vicini condividono una corrente; ogni testa ha fase e profondità proprie.
     const int flock=i%21;
@@ -131,21 +156,44 @@ inline Point bed(int i,uint32_t seed){
     const int salt=int(seed%65521);
     return {306*unit(i,salt)-153,118-5*unit(i,salt+1)};
 }
-inline Point sick(int i,float t,Rgb &color){
-    using namespace creature_lab;
-    const float fallAt=10.f*i;
-    const float flight=t<fallAt?t:fallAt;
-    Point pos=restless(i,flight);
-    const float drop=ease((t-fallAt)*1000/sickFallMs);
-    const float red=ease((t-fallAt)/1.05f);
-    const float gray=182+24*unit(i,4);
-    color={uint8_t(gray+(255-gray)*red),uint8_t(gray+(20-gray)*red),uint8_t(gray+(24-gray)*red)};
-    const float floor=116-6*unit(i,6);
-    const float quiet=ease((t-fallAt-2.5f-unit(i,11)*1.1f)/1.4f);
-    const auto tremor=shiver(i,t,2.4f*(1-quiet));
-    pos.x+=drop*tremor.x;
-    pos.y+=(floor-pos.y)*drop*drop+drop*tremor.y;
-    return pos;
+// Urti ogni quattro secondi. Solo alcuni sono fatali, distribuiti
+// lungo l'ora di malattia, fino alla scomparsa dell'ultimo individuo.
+inline float impactTime(int i,int count){
+    const int last=(creature_lab::illnessDurationMs/1000-5)/4;
+    return 2.f+4.f*(count<=1?last:i*last/(count-1));
+}
+struct Collision {
+    float x,y,z,spread,contact;
+    bool front;
+};
+inline Collision collision(float t){
+    const int turn=int(t*.25f);
+    const float age=t-4*turn-2;
+    const bool front=turn%2==0;
+    const float side=turn%4==1?1.f:-1.f;
+    // La rincorsa accelera fino all'urto, poi la velocità cambia segno.
+    const float duration=.22f+.07f*unit(turn,14);
+    const float u=bounded(1+age/duration);
+    const float wind=ease((age+1.12f)/.72f)*(1-u*u);
+    const float exit=bounded((age-.035f)/.38f);
+    const float hit=u*u*(1-exit)*(1-exit);
+    const float rebound=ease((age-.08f)/.27f)*(1-ease((age-.35f)/.48f))
+                       -.24f*ease((age-.5f)/.25f)*(1-ease((age-.75f)/.39f));
+    const float contact=ease((age+.06f)/.06f)*(1-ease((age-.025f)/.16f));
+    const float x=26*wave(t*1.73f), y=22*wave(t*2.19f);
+    // Sull'asse Z la massa prima si ritrae, poi si schiaccia sul vetro.
+    return {front?x*(1-hit):x*(1-hit)+side*(144*hit-46*wind-49*rebound),
+            y*(1-.82f*hit)+17*wave(t*.91f)*hit,
+            -.36f-.85f*wind+(front?1.57f:.36f)*hit-.61f*rebound,
+            1-.34f*wind+(front?.52f:.04f)*contact,contact,front};
+}
+inline Point ailingFlock(int i,float t,const Collision &c,float &z){
+    const float a=i*2.39996f+.44f*t+.24f*wave(t*3+i);
+    const float r=6+34*unit(i,12);
+    const float x=r*wave(a)+4*wave(39*t+i), y=r*wave(a+Tau/4)+4*wave(35*t+i*3);
+    z=c.z+.24f*wave(a+t)*(1-c.contact);
+    return {c.x+c.spread*x*(c.front?1:1-.45f*c.contact),
+            c.y+c.spread*y*(c.front?.8f:1+.64f*c.contact)};
 }
 constexpr Rgb spectrum[]={{255,52,81},{255,132,27},{255,226,60},{81,248,92},
                          {30,233,238},{74,128,255},{166,92,255},{252,69,199}};

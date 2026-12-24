@@ -8,6 +8,7 @@ static lab::Creature& simulation(){
 static uint16_t pixels[lab::pixelCount];
 
 extern "C" {
+[[clang::export_name("sound_rate")]] int soundRate(){return lab::SwarmAudio::rate;}
 void reset(uint32_t now){simulation().reset(now); }
 [[clang::export_name("sound_block")]]
 int16_t* soundBlock(){
@@ -16,13 +17,13 @@ int16_t* soundBlock(){
     c.audio.render(samples,c.core.state(),c.rhythm.muted);
     return samples;
 }
-void step(uint32_t now){simulation().update(now);}
+void step(uint32_t now){panel.apply(simulation());simulation().update(now);}
 [[clang::export_name("panel_touch")]]
 int panelTouch(int action,int x,int y,uint32_t now){
   if(action==0)return panel.down(x,y,now);
   if(!panel.captures())return 0;
   if(action==1)panel.move(x,y,now);else panel.up(x,y,now,action==3);
-  return 1;
+  panel.apply(simulation());return 1;
 }
 [[clang::export_name("panel_status")]]
 void panelStatus(int percent,int charging,int bars){
@@ -65,7 +66,9 @@ void param(int n,float v){
         case 6: creature.detail=v; break;
         case 7: creature.tilt=v; break;
         case 11: creature.tiltY=v; break;
+        case 91: creature.turnRate=v; break;
         case 8: creature.form=int(v); break;
+        case 90: creature.stormIndex=uint32_t(v);break;
         case 9: creature.input.premuto=v!=0; break;
         case 12: creature.blow.raw=lab::Creature::clamp(v,0,1); break;
         case 13: creature.blow.near=v!=0; break;
@@ -104,6 +107,7 @@ float get(int n){
         case 6: return creature.detail;
         case 7: return creature.tilt;
         case 11: return creature.tiltY;
+        case 91: return creature.turnRate;
         case 8: return creature.form;
         case 10: return creature.input.storm==creature_lab::StormMode::Intrusivo;
         case 14: return creature.blow.settings.minimum;
@@ -142,18 +146,23 @@ float get(int n){
         case 44: return creature.core.esitoInvito();
         case 45: return creature.germoglio;
         case 59: return creature.lastGesture;
-        case 60: return creature.core.healed();
-        case 61: return creature.core.careGoal(creature.now);
+        case 60: return creature_lab::illnessDurationMs;
         case 53: return creature.core.soothed();
         case 54: return creature_lab::Core::calmGroups;
-        case 55: return creature.core.state()==creature_lab::State::Spaventato?
-            creature_lab::Core::fearLimit-creature.core.fearIdle(creature.now):0;
         case 56: return creature.pokes;
         case 74: return creature.wrongTaps;
-        case 75: return creature.fearTaps;
+        case 81: return creature.stormPending;
+        case 82: return creature.gatherAmount;
         case 76: return creature.curiosity;
+        case 77: return creature.eatingAtFinger?int(creature.mealClock):-1;
+        case 78: return creature.fearDistance;
+        case 79: return creature_lab::illnessDurationMs-creature.core.frame(creature.now,int(creature.food)).elapsedMs;
+        case 80: return creature.stormIndex;
         case 57: return creature.energyClock;
-        case 58: return creature.distressClock;
+        case 58: return creature.boredomClock;
+        case 93: case 94: case 95: case 96: return creature.rhythm.pattern[n-93];
+        case 97: return (creature.rhythm.cueIndex+3)%4;
+        case 92: return lab::Creature::moodPeriodMs;
         case 52: return creature.rewardDots;
         case 51: return creature_lab::hatchTouches;
         case 50: return creature.rhythm.lastBeat && creature.now-creature.rhythm.lastBeat<170;

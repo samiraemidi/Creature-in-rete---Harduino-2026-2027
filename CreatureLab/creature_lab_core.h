@@ -12,14 +12,15 @@ enum class Visual : uint8_t {
     Annoiato, Spaventato, Malato, Morto, Unisono, Nascita, Affamato, Cooldown, Traccia, AttesaSoffio, Gonfiaggio
 };
 
-constexpr uint32_t sickFallMs=1500;
+constexpr uint32_t illnessDurationMs=3600000;
 
 constexpr int hatchTouches=3;
 
 struct Input {
     int energia = 100;
     int umore = 60;
-    int nutrimento = 70;
+    int nutrimento = 80;
+    bool pastoCompleto=false, mangia=false;
     bool ritmoCompletato = false;
     bool ritmoScaduto = false;
     bool gioco = false;       // Impulso
@@ -29,14 +30,21 @@ struct Input {
     bool invito = false;    // Impulso
     bool soffio = false;
     float soffioMs = 0;
-    bool sleepFright=false, fearOverload=false;
+    bool sleepFright=false;
     bool shaken=false, eggTap = false, carezza=false, wake=false, tired=false;
     static constexpr uint32_t stormMs = 16000;
-    uint32_t incontroMs = 8000;
+    static constexpr uint32_t durataIncontroLocale=8000;
+    uint32_t incontroMs = durataIncontroLocale;
+    bool orologioRadio=false;
+    bool richiamoStorm=false, trattieniStorm=false;
+    uint32_t tempoSessioneMs=0;
     uint32_t cooldownIncontroMs = 240000;
     int sogliaEnergiaGioco = 30;
     int sogliaEnergiaUnisono = 80;
     StormMode storm = StormMode::Espansivo;
+    bool provaLocale=false;
+    bool forzaStato = false;  // Impulso: comando seriale "stato ..."
+    State statoForzato = State::Sveglio;
 };
 
 struct Config {
@@ -69,14 +77,25 @@ public:
     }
 
     State state() const { return state_; }
+    uint32_t stateAge(uint32_t now) const {return now-entered_;}
+    void resume(uint32_t now,State state,uint32_t generation,uint32_t age,int taps,
+                int calm,uint32_t cooldown,uint32_t duration){
+      reset(now,generation);
+      enter(state,now-age);
+      birth_=false;
+      cracks_=state==State::Nessuno?0:state==State::Nascita?taps:hatchTouches;
+      crackAt_=now-(state==State::Nascita?age:hatchMs);
+      if(state==State::Spaventato){
+        soothed_=calm;
+        for(int i=0;i<calm;++i)strokes_[i]=now-5000;
+      }
+      incontroCooldown_=cooldown>0;
+      incontroTerminato_=now-(duration-cooldown);
+    }
     uint32_t generation() const { return generation_; }
     static constexpr int calmGroups=3;
-    static constexpr uint32_t fearLimit=20000;
-    int healed() const {return healed_;}
-    int careGoal(uint32_t now) const {int n=1+(now-entered_)/10000;return n<3?3:n;}
     int soothed() const {return soothed_;}
     uint32_t strokeAt(int group) const {return strokes_[group];}
-    uint32_t fearIdle(uint32_t now) const {return now-(soothed_?strokes_[soothed_-1]:entered_);}
     int cracks() const { return cracks_; }
     uint32_t lastCrack() const { return crackAt_; }
     static constexpr uint32_t hatchMs=8000;
@@ -89,6 +108,8 @@ public:
 
     Effects update(uint32_t now, const Input& in) {
         Effects effects;
+        if(in.forzaStato){force(in.statoForzato,now,in);return effects;}
+        if(state_==State::Unisono&&in.orologioRadio)entered_=now-in.tempoSessioneMs;
         const uint32_t age = now - entered_;
         if (state_ == State::Morto) {
             if (in.shaken) {
@@ -111,14 +132,13 @@ public:
         }
 
 
-        if (in.energia<=0||in.umore<=0||in.nutrimento<=0){
+        if (state_==State::Malato && age>=illnessDurationMs){
             enter(State::Morto,now);return effects;
         }
         if (state_ == State::Unisono) {
             if (age >= in.incontroMs) {
                 enter(viva_.state, now - viva_.age);
-                incontroTerminato_ = now;
-                incontroCooldown_ = true;
+                if(!in.provaLocale){incontroTerminato_=now;incontroCooldown_=true;}
                 trace_ = false;
                 traceAt_ = now;
             }
@@ -128,8 +148,7 @@ public:
         if(state_==State::Storm && in.scossaForte){
             saveHealthy(now); enter(State::Spaventato,now); return effects;
         }
-        if(in.nutrimento>=20 || (recovering_ && now-recoveredAt_>=30000)) recovering_=false;
-        if(((in.nutrimento<20&&!recovering_)||in.energia<=10) && state_!=State::Malato){
+        if(in.nutrimento<=20 && state_!=State::Malato && state_!=State::Storm){
             enter(State::Malato,now);
             return effects;
         }
@@ -146,26 +165,24 @@ public:
         }
 
         if (in.invito) {
-            if (in.energia <= in.sogliaEnergiaUnisono) esitoInvito_=2;
+            const bool interno=state_==State::Storm&&in.richiamoStorm;
+            if (!interno&&in.energia <= in.sogliaEnergiaUnisono) esitoInvito_=2;
             else if (incontroRestante(now,in.cooldownIncontroMs)) esitoInvito_=3;
             else {
-                viva_ = {state_, age};
-                ingressoUnisono_=2;
+                viva_ = interno?History{State::Sveglio,0}:History{state_,age};
+                ingressoUnisono_=interno?1:2;
                 esitoInvito_=1;
-                enter(State::Unisono, now);
+                enter(State::Unisono, in.orologioRadio?now-in.tempoSessioneMs:now);
                 return effects;
             }
         }
 
         switch (state_) {
         case State::Sveglio:
-            if (in.gioco && in.energia > in.sogliaEnergiaGioco) enter(State::GiocoFisico, now);
-            else if (age >= 300000 && in.umore < 40) enter(State::Annoiato, now);
-            break;
         case State::Annoiato:
-            if (age >= 120000) {
-                enter(in.umore < 40 ? State::Sveglio : State::GiocoFisico, now);
-            }
+            if (in.gioco && in.energia > in.sogliaEnergiaGioco) enter(State::GiocoFisico, now);
+            else if(state_==State::Sveglio && in.umore<20)enter(State::Annoiato,now);
+            else if(state_==State::Annoiato && in.umore>=20)enter(State::Sveglio,now);
             break;
         case State::GiocoFisico:
             if (in.ritmoCompletato) {
@@ -176,7 +193,7 @@ public:
             }
             break;
         case State::Storm:
-            if (age >= in.stormMs) enter(State::Sveglio, now);
+            if (!in.trattieniStorm&&age >= in.stormMs) enter(State::Sveglio, now);
             break;
         case State::Dorme:
             if(in.sleepFright){ignoreCover_=in.coperto; enter(State::Spaventato,now);}
@@ -185,14 +202,15 @@ public:
             }
             break;
         case State::Spaventato:
-            if(in.fearOverload){enter(State::Malato,now);}
-            else if(in.carezza){
+            if(in.carezza){
                 strokes_[soothed_++]=now;
                 if(soothed_==calmGroups)enter(State::Sveglio,now);
-            }else if(fearIdle(now)>=fearLimit) enter(State::Malato,now);
+            }
             break;
         case State::Malato:
-            if(in.carezza && ++healed_>=careGoal(now)){recovering_=true;recoveredAt_=now;enter(State::Sveglio,now); }
+            if(in.pastoCompleto && in.nutrimento>20){
+                enter(State::Sveglio,now);
+            }
             break;
         default:
             break;
@@ -240,8 +258,21 @@ private:
         healthy_ = {state_, now - entered_};
     }
 
+    // Salta direttamente a uno stato (debug da seriale), saltando le condizioni d'ingresso.
+    void force(State state, uint32_t now, const Input& in) {
+        if(state==State::Nessuno||state==State::Nascita){reset(now,generation_);return;}
+        if(cracks_<hatchTouches){cracks_=hatchTouches;crackAt_=now-hatchMs;birthAt_=now;}
+        if(healthy(state_))saveHealthy(now);
+        if(state==State::Unisono){
+            viva_=healthy(state_)?History{state_,now-entered_}:History{State::Sveglio,0};
+            ingressoUnisono_=2;esitoInvito_=1;
+        }
+        if(state==State::Storm)storm_=in.storm;
+        ignoreCover_=in.coperto;
+        enter(state,now);
+    }
+
     void enter(State state, uint32_t at) {
-        if(state==State::Malato)healed_=0;
         if(state==State::Spaventato)soothed_=0;
         state_ = state;
         entered_ = at;
@@ -251,9 +282,7 @@ private:
 
     Config config_;
     State state_ = State::Nessuno;
-    uint32_t recoveredAt_=0;
-    bool recovering_=false;
-    int healed_=0,soothed_=0;
+    int soothed_=0;
     uint32_t strokes_[calmGroups]{};
     int cracks_=0;
     uint32_t crackAt_=0;
@@ -295,7 +324,7 @@ constexpr Rgb Rose=Amber, Red{255,42,58}, White{252,252,252};
 inline float fract(float x) { return x - int(x); } // Argomenti non negativi.
 inline float wave(float angle) {
     // Approssimazione periodica del seno, senza dipendenze da libm.
-    float turns = angle / Tau;
+    float turns = angle * (1.f / Tau); // evita la divisione nel percorso caldo su S3
     float x = turns - int(turns);
     if (x < 0) x += 1;
     if (x > 0.5f) x -= 1;

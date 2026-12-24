@@ -210,3 +210,62 @@ Test software su cattura del gesto, ritorno da uno swipe corto, chiusura veloce,
 ## Stato del dispositivo nella tendina
 
 Al posto dei titoli la fascia superiore mostra il segnale della rete Wi-Fi associata e la batteria del CoreS3, campionati all’apertura e ogni secondo durante la consultazione. Nessuna scansione o connessione viene avviata. Presenza della batteria, percentuale e direzione della corrente arrivano dal PMIC AXP2101. Soglia visiva di batteria scarica ≤20%. Il controllo Giorno ha un sole e conserva la preferenza di tema già salvata. Nel browser le letture sono indisponibili fino alla scelta di un esempio esplicitamente simulato. Il confronto con la batteria fisica e il collegamento del cavo restano da provare sulla scheda.
+
+## 18 dicembre 2026 · Paura, urti e cura
+
+Decisione di progetto. Spaventato trema in profondità. Tre carezze lo richiamano, i tap aggiuntivi non anticipano la malattia. A 60 s complessivi entra in Malato. Il calo di umore in paura si arresta a 1. In malattia il banco resta unito, alterna urti frontali e laterali ogni 4 s e perde progressivamente individui nell’arco di un’ora. Il dito fermo interrompe le rincorse. Un pasto intero (2 s + 10 s) lo risveglia. Ogni ulteriore intervallo di 10 s aggiunge un individuo, massimo 100. Il tetto si applica alla popolazione, non alle particelle sceniche di Storm e Unisono.
+Test WebAssembly locale con tempi simulati e controllo RGB565. Da verificare sul dispositivo la leggibilità degli urti e la tolleranza del dito fermo. Ambiente M5Stack 3.3.10, M5Unified e M5GFX 0.3.1.
+
+## 18 dicembre 2026 · Diagnostica e microSD
+
+Scheda di riferimento, firmware preesistente, seriale 115200. 21 brani in /harduino, livello 0,80, volume iniziale 19. Sveglio 22,1–25 fps, disegno medio 4,1–4,7 ms, LCD 32–37 ms, zero interruzioni segnalate. In una seconda acquisizione il volume era 0 e lo speaker spento. In Unisono compaiono avvisi di 70–71 ms a fotogramma. Nessuna riscrittura del firmware. Salvati app0 e tabella delle partizioni, checksum dell’applicazione verificato. Il backup della partizione non è codice sorgente.
+
+Integrazione locale: dal debug dell’11 dicembre task audio a due blocchi per invio, intonazione, riverbero, ottimizzazioni e diagnostica. Ricostruito lettore WAV della SD senza scrittura. Conservati FSM recente, inclinazione del tono e protocollo radio. Aggiunti debug e radio, vedi DEBUG.md. Test Mac con filesystem simulato, 21 WAV convertiti, 11 stati e fallback. Trasferimento per rettangoli provato con display simulato su 1050 fotogrammi, confronto esatto RGB565. In Sveglio 23555 contro 60347 pixel medi nel primo tratto, in Unisono 65861 contro 71662. Da misurare sul secondo CoreS3 FPS, audio fisico, SD, memoria e incontro tra due unità. M5Stack 3.3.10, M5Unified e M5GFX 0.3.1.
+
+## Popolazione, prospettiva e voce
+
+- Il nutrimento misura la popolazione biologica (80–100 alla nascita e durante il primo pasto). Il consumo è 1/minuto fuori dal sonno e dai pasti. Tenere il dito fermo aggiunge 1/s fino a 100, anche da Annoiato e Malato. Gli urti non sottraggono individui. Malato a ≤20, cura con pasto sopra 20. Restano la morte dopo un’ora e la rinascita con scossa.
+- Scelta di bilanciamento: una sola ricompensa al quinto centro (+10 umore, −10 nutrimento, −20 energia). Si lascia terminare Storm e Unisono prima di applicare la soglia di malattia. Umore −1/5 s fuori da gioco, Storm e sonno. A 50 rallenta, sotto 20 niente scie, a zero niente volo autonomo. Socialità +8 in Unisono, −1 ogni 345600 secondi in esecuzione. Nessun recupero del tempo da spento.
+- Una variazione delle correnti per ogni Storm. Il giroscopio Z completa l’inclinazione X/Y. Velocità di rotazione simula il giroscopio nella preview, zero significa dispositivo fermo.
+- PREFE-SVEGLIO 3.wav identico byte per byte a SVEGLIO 3.wav. Il campione PCM già trasposto è il primo piano comune. I brani SD restano come strato secondario. I morsi e le nascite hanno voci separate.
+- Prove nel modulo WebAssembly con tempo simulato. Da verificare sul CoreS3 la direzione e la sensibilità della rotazione, la leggibilità dei due suoni del pasto, il margine di memoria e la continuità audio con microSD e radio attive.
+
+## Tendina a tre pagine e salvataggi su microSD
+
+- La pagina iniziale conserva i controlli. La seconda modifica bisogni e mostra i contatori. La terza seleziona dieci stati e chiude il pannello. Unisono in prova non invia richieste.
+- Rimosso il richiamo melodico ciclico. Spaventato usa un respiro instabile che arretra, Malato una trama rovesciata modulata e una voce di impatto con componente rumorosa e discesa in frequenza. I WAV della microSD sono supplementari e generati al primo avvio.
+- Il limite di un’ora resta. La perdita per urto si interrompe a un individuo. Il pasto blocca le rincorse e lascia avanzare il tempo di malattia.
+- Test WebAssembly: quattro valori, dieci selezioni, impatti, ultimo individuo, cura e rinascita. Test del salvataggio con filesystem simulato: ripristino di vittorie e malattia, lettura della copia precedente dopo corruzione della più recente, sospensione delle scritture. Verificare su hardware i tempi della SD, il riavvio, la resa sullo speaker e la risposta al tocco.
+
+## Densità, prossimità e ascolto
+
+Confronto prima delle modifiche con Creature-in-rete---Harduino-2026-2027 2.zip. Identici unisono_radio.h, CreatureLab.ino, creature_lab_core.h e creature.h. Nessun cambiamento al protocollo. Le prove fra due schede restano da fare.
+Dorme usa un russare modulato, senza riproduzione alternata dei vecchi WAV. Le risposte alle tre carezze riprendono il campione principale. Prova con input simulati e controllo memoria del renderer nei dieci stati. La distanza normalizzata passa per 1, 0.667, 0.334 e 0. Il conteggio grafico è distinto dai punti di nutrimento. La pulizia della SD richiede un comando esplicito, non viene eseguita all’avvio.
+
+## Radio all’avvio, barre e dinamica del suono
+
+Il rapporto con aereo=1 e attiva=0 spiega perché la prova non trasmetteva. Avvio con ESP-NOW attivo, AEREO temporaneo e comando radio on. Nessuna modifica al formato dei pacchetti. La seconda pagina mostra il valore sotto il dito e lo applica solo al rilascio. Prove WebAssembly con tocco, trascinamento, annullamento, tasti, soglia di malattia e cambio pagina.
+
+Dorme usa due vocali morbide in cinque secondi. Storm accompagna il movimento con un’eco di circa 175 ms. Unisono aggiunge quinta e ottava pulsanti a 90 bpm. Test del segnale digitale su inclinazione e scossa, da verificare su altoparlante e con due radio reali.
+
+## Quattro bisogni nella voce
+
+Umore −1 ogni 20 s. Conservate le pause durante sonno, gioco e Storm. La validazione dei salvataggi ammette ora il contatore fino a 19999 ms, inclusi i vecchi valori. Le variazioni del suono vengono smussate su circa 230 ms. Esclusi i WAV automatici e l’armonica extra legata alla vittoria. Restano la voce integrata, le risposte ai gesti e le caratterizzazioni degli stati. Nessuna modifica alle condizioni di malattia o di invito radio.
+
+Verificati nel motore della preview il primo scatto a 20000 ms, le quattro barre, i suoni a livelli diversi e i limiti digitali. Confronti WAV con tre bisogni a 80 e uno variabile. Da ascoltare sul CoreS3.
+
+## Memoria cromatica, ritmi e quarta pagina
+
+I primi premi coincidevano con i primi individui a riposo e il sonno li disegnava bianchi. Il riposo segue ora una permutazione stabile per generazione. Le vittorie salvate determinano sia i cinque premi per turno sia il ritmo. Il suono e il cuore seguono la stessa sequenza di quattro intervalli. Il gesto anticipato mantiene il battito programmato. Restano cinque centri consecutivi e la finestra iniziale di ±240 ms.
+
+Le transizioni conservano fino a 300 posizioni, prima 160, e iniziano dal primo fotogramma visibile. In uscita da Storm ciascun individuo curva e riprende il volo con un ritardo proprio. RESET riscrive entrambe le copie della partita, senza modificare il tasto fisico.
+
+Verifiche in simulazione con dodici partite, input anticipati, omissioni, scorrimento sul pulsante e recupero dei salvataggi su SD simulata. Da verificare sul dispositivo la fluidità sotto carico e la scrittura sulla scheda reale.
+
+## Gravità, voce e fine partita
+
+I pallini stanchi e addormentati seguono gli stessi limiti e la stessa inerzia. Prima la spinta laterale variava per individuo e i limiti di profondità impedivano di raggiungere il bordo anteriore. Il punto di fuga del pavimento segue la griglia. Al bordo anteriore le teste si distribuiscono tra le righe 235 e 238, con più file negli angoli.
+
+I tap di allarme aumentano di tensione fino al terzo. Carezze e nutrimento usano un richiamo più morbido. La sintesi è condivisa con la preview. In Morto rimangono la griglia e la scritta GAME OVER fluttuante. La scossa permette ancora la rinascita.
+
+Verificati nel simulatore gli estremi del pavimento, la risposta ai tre tap e alle tre carezze, la morte e la rinascita. Da provare sull’altoparlante e con i sensori del CoreS3.

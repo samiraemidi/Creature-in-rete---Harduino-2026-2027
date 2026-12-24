@@ -19,14 +19,14 @@ Il renderer C++ condiviso disegna puntini procedurali su nero. Il pallino bianco
 ### Gioco, Unisono e soglie
 
 1. Tocca tre volte l’uovo al centro oppure scuoti una volta. I pallini bianchi si disperdono per due secondi, si fermano, ricoprono i granuli sul bordo inferiore e riprendono il volo di Sveglio. Tocca il punto colorato più grande nello sciame Sveglio per entrare in **Gioco**. Il punto si sposta al centro e i bianchi si raccolgono attorno a lui.
-2. Segui il cuore con un tap sul display o una scossa leggera. Il cuore pulsa ogni 1080 ms. Ogni battito centrato aumenta il raggio del cuore e dello sciame. Il primo gesto a tempo avvia la serie. Da quel momento un gesto fuori tempo o un battito mancato azzera la serie e lo sciame trema in rosso. Dopo 10 s di inattività torna Sveglio. Al quinto centro consecutivo lo sciame esplode soprattutto nel colore del turno, conservando tracce dei colori già acquisiti e del bianco. Fra 3 e 4,2 s si apre in una nube, dal secondo 13 al 16 ritrova il nuoto e i colori personali. Toccare lo schermo durante Storm spaventa lo sciame. Poi riprende Sveglio. In Sveglio tre scosse leggere attivano ancora il Fuori programma.
-3. Per Unisono usa l’invito simulato con energia > 80 e cooldown scaduto. Tocca il display durante Unisono per silenziare o ripristinare il suono. Per la prova del Germoglio seleziona **Partner maturo simulato**, matura fino a Nirvana e completa un incontro. Il Germoglio resta registrato nella sessione e l’incontro si conclude senza impronta visiva; la persistenza dopo riavvio e lo scambio fra dispositivi richiedono il collegamento alla piattaforma.
+2. Segui il cuore con un tap sul display o una scossa leggera. Il primo ritmo è regolare (1080 ms), il secondo più rapido (980 ms). Seguono accelerazioni, rallentamenti e sincopi. Dal quinto livello si alternano cinque motivi avanzati. La difficoltà avanza solo con le vittorie. Ogni battito centrato aumenta il raggio del cuore e dello sciame. Il primo gesto a tempo avvia la serie. Da quel momento un gesto fuori tempo o un battito mancato azzera la serie e lo sciame trema in rosso. Dopo 10 s di inattività torna Sveglio. Al quinto centro consecutivo lo sciame esplode soprattutto nel colore del turno, conservando tracce dei colori già acquisiti e del bianco. Fra 3 e 4,2 s si apre in una nube, dal secondo 13 al 16 ritrova il nuoto e i colori personali. Toccare lo schermo durante Storm spaventa lo sciame. Poi riprende Sveglio. In Sveglio tre scosse leggere attivano ancora il Fuori programma.
+3. Nella preview, per Unisono usa l’invito simulato con energia > 80 e cooldown scaduto. Tocca il display durante Unisono per silenziare o ripristinare il suono. Per la prova del Germoglio seleziona **Partner maturo simulato**, matura fino a Nirvana e completa un incontro. Il Germoglio resta registrato nella sessione e l’incontro si conclude senza impronta visiva; la persistenza dopo riavvio e lo scambio fra dispositivi richiedono il collegamento alla piattaforma.
 
 | Parametro | Valore iniziale |
 |---|---:|
 | Tre tap fuori tempo consecutivi | Tremore rosso di 250 ms, poi Spaventato |
-| Energia in attività / sonno | −1 ogni 60 s / +1 ogni 10 s. Risveglio a 100, malattia a 10 |
-| Ingresso in Storm | Energia −20, nutrimento +20, umore +20 |
+| Energia in attività / sonno | −1 ogni 60 s / +1 ogni 10 s. Risveglio a 100 |
+| Ingresso in Storm | Energia −20, umore +10, nutrimento −10 |
 | Finestra del battito | ±240 ms |
 | Ingresso nel gioco | Energia > 30 |
 | Storm | Al quinto battito; durata 16 s |
@@ -40,7 +40,9 @@ Il renderer C++ condiviso disegna puntini procedurali su nero. Il pallino bianco
 | Ingresso in Storm | Il core prima usava solo energia > 80. La tavola FSM mostra anche una freccia con nutrimento > 80. La prova attuale usa cinque battiti corretti consecutivi, senza ulteriori soglie al completamento. Energia > 30 avvia il gioco; il nutrimento resta nel ramo fame/malattia. |
 | Nascita e durata Storm | Tre tocchi sulla membrana o una scossa avviano la schiusa e il pasto prima di Sveglio. La durata iniziale di Storm è 16 s. |
 | Invito, uscita e cooldown | La FSM 680:12 annota controllo > 40 e passa attraverso Traccia, mentre la presentazione Unisono richiede energia > 80. Uso l'energia della presentazione, un cooldown di 4 min, ritorno allo stato precedente e una traccia sovrapposta allo stato Sveglio. |
-| Fame, malattia e scossa | La tavola FSM 680:12 usa nutrimento < 10 / > 40 per malattia/recupero e indica controllo e timeout aggiuntivi. Il core conserva entrata < 20, recupero con una carezza per individuo colpito (minimo tre), con possibilità di giocare anche sotto 20 dopo la cura, morte quando umore, energia o nutrimento arriva a zero, scossa forte per entrare in Spaventato e tre carezze per calmare progressivamente la paura. Dopo 20 s di paura senza carezze comincia la malattia. Ogni 10 s in paura l’umore scende di 10; in malattia lo stesso calo si applica a umore ed energia. Il nutrimento scende di un punto ogni 10 s dalla schiusa, con pausa durante il sonno. Dopo la cura ci sono 30 s per riportarlo ad almeno 20. |
+| Malattia | Solo nutrimento ≤20. Guarigione con un pasto che riporta il valore a 21 o più. Dopo un’ora continua di malattia lo sciame muore. |
+| Umore | −1 ogni 20 s fuori da sonno, gioco e Storm. Volo e scie si attenuano da 50. Sotto 20 entra in Annoiato, a zero si ferma. Il pallino del gioco resta attivo. |
+| Socialità | +8 in Unisono, −1 ogni quattro giorni di esecuzione. |
 | Quiete dopo Storm | Alla scadenza lo sciame torna direttamente Sveglio. |
 | Fuori programma | Uso la tavola dedicata 475:2, tre scosse distanziate con ripetizione degli stessi intervalli. Una bozza in Ricerca Concept indica due secondi e un dispositivo vicino. Questa prova usa la finestra di ascolto configurabile e un solo CoreS3. |
 
@@ -48,7 +50,7 @@ Il renderer C++ condiviso disegna puntini procedurali su nero. Il pallino bianco
 
 ## Soffio e taratura CoreS3
 
-Nella preview spunta **Vicino**, regola **Intensità sonora** e tieni premuto **Soffio**. Il soffio resta misurabile. Il nutrimento aumenta di 2 punti per battito corretto e ogni Storm conquistato aggiunge 5 pallini del colore del turno. Il sonno sospende il consumo di nutrimento.
+Alla nascita ci sono 80 punti di nutrimento e 240 pallini. Ogni punto vale tre pallini fino a 300. In Malato l’ultimo rimane solo. Storm disegna fino a 6144 punti usando 2048 traiettorie principali e due compagne per ciascuna. Le scie seguono le traiettorie principali. Il pasto aggiunge un punto al secondo, con morsi più rapidi e una luce estesa oltre il dito.
 
 I valori attuali del firmware sono fascia audio normalizzata 0,115–0,70, filtro 45 ms, qualificazione 80 ms, prossimità LTR-553 200/155 conteggi e riferimento RMS 5000. Il comando seriale **i** riporta letture di soffio e ritmo. La scossa ritmica usa l’accelerazione sui tre assi dopo aver sottratto la gravità stimata: ingresso a 0,24 g e rilascio sotto 0,12 g. La scossa forte conserva la soglia di 2,0 g di scostamento dal modulo di gravità. Queste soglie di movimento e il suono vanno provati sul CoreS3 reale.
 
@@ -63,10 +65,11 @@ Sul CoreS3 con questo sketch, apri il **Monitor seriale** in Arduino IDE a **115
 | `i` | Mostra scheda rilevata, rotazione, dimensioni, ritaglio, profondità e impostazione dell'ordine dei byte. Attesi rotazione 0, 320 × 240, ritaglio (0,0,320,240). |
 | `d` | Mostra la vista **Diagnostica**. Controlla bordo su tutti e quattro i lati, cerchio al centro, angoli rosso/verde/blu/giallo e campioni in basso. |
 | `f` | Mostra **Fotogramma di confronto**. Usa i valori iniziali, inclinazione zero, tempo fisso di 2 s e sequenza procedurale senza casualità. |
-| `g` / `u` | Simula un evento Gioco / un invito locale a Unisono. |
+| `g` | Avvia la prova del Gioco. |
+| `prova unisono` oppure `u` | Avvia sul CoreS3 un Unisono e invita via radio le altre creature disponibili. |
 | `o` | Attiva o rimuove la copertura simulata. In Spaventato, mantienila per 5 s. |
 | `e` / `t` | Alterna energia 75/85 / variante Storm espansiva o intrusiva. Usa `g` per iniziare a giocare. |
-| `n` | Porta il nutrimento a zero per la prova di Morto e rinascita. Da Sveglio, premi lo schermo ininterrottamente per 5 s dopo l'ingresso in Morto. La nuova generazione riparte con una bolla intatta. |
+| `n` | Porta lo sciame all’ultimo pallino. Tieni premuto per 20 secondi per guarire. |
 | `l` | Torna al funzionamento live. |
 | `s` | Disattiva o riattiva l'IMU, inclusa la rilevazione della scossa. Il touch resta operativo in Live. |
 | `c` | Riattiva l'IMU e ricalibra il neutro. Appoggia la scheda nella posizione neutra e tienila ferma fino al messaggio di conferma. La prima calibrazione si avvia anche all'accensione. |
@@ -76,9 +79,9 @@ Seleziona la stessa vista fissa nel menu **Vista** del browser. Confronta l'hash
 L'analisi del codice ha individuato tre punti: rotazione 1 forzata mentre il profilo CoreS3 di M5GFX usa 0 per il pannello in orizzontale, inclinazione X grezza applicata direttamente al disegno e interpretazione dei byte RGB565 lasciata all'impostazione implicita. Il firmware ora controlla le dimensioni effettive, azzera il ritaglio e trasferisce le righe del framebuffer alle loro coordinate native, con lettura esplicita delle parole RGB565 non pre-scambiate. L'asse Y nel disegno era già fisso a 120. L'IMU poteva spostare la creatura in orizzontale; l'eventuale spostamento verticale va verificato sul pannello con `d` e `f`. In Live, la calibrazione usa 64 campioni stabili, una zona morta di 0,06 g e un filtro passa-basso con costante di 150 ms.
 
 ## Arduino IDE
-Segui https://docs.m5stack.com/en/arduino/m5cores3/program per configurare il board package e le librerie M5Unified/M5GFX. Usa le versioni del docente, se fornite, e registra le versioni effettive. Apri `CreatureLab/CreatureLab.ino`, seleziona il CoreS3 e la porta USB, premi Verifica. Solo dopo una compilazione riuscita, Carica. Un tocco breve fa scartare i punti; al secondo tap entro 300 ms in Sveglio lo sciame si spaventa. Il comando seriale `r` simula una scossa leggera senza usare l’IMU. Uno scorrimento dà una carezza; tenere il dito fermo per due secondi da Sveglio attira i pallini intorno al contatto. In Morto, una scossa avvia la rinascita e ripristina i bisogni. La generazione resta in memoria fino al riavvio.
+Segui https://docs.m5stack.com/en/arduino/m5cores3/program per configurare il board package e le librerie M5Unified/M5GFX. Usa le versioni del docente, se fornite, e registra le versioni effettive. Apri `CreatureLab/CreatureLab.ino`, seleziona il CoreS3 e la porta USB, premi Verifica. Solo dopo una compilazione riuscita, Carica. Un tocco breve fa arretrare lo sciame. Al terzo tap in Sveglio, con intervalli fino a 800 ms, rimane in fondo. Tre carezze lo richiamano in avanti. Il comando seriale `r` simula una scossa leggera senza usare l’IMU. Uno scorrimento dà una carezza; tenere il dito fermo per due secondi da Sveglio attira i pallini intorno al contatto. In Morto, una scossa avvia la rinascita e ripristina i bisogni. La generazione resta in memoria fino al riavvio.
 
-Gli inviti abilitati attivano Unisono in locale per 8 s di default. La mano davanti al sensore di prossimità per 0,9 s attiva il sonno. Dopo il riconoscimento si può togliere la mano. Per svegliarlo prima della ricarica completa basta un tocco. La copertura si simula anche con `o` sul CoreS3 e con **Coprire** / **Sveglia lo sciame** nella preview. La soglia di prossimità per la mano va provata sul pannello reale. La trasmissione fra dispositivi richiede integrazione.
+Una sessione aperta da HARDUINO dura 8 s. Per gli inviti ricevuti vale la durata annunciata dalla scheda di origine. La mano davanti al sensore di prossimità per 0,9 s attiva il sonno. Dopo il riconoscimento si può togliere la mano. Per svegliarlo prima della ricarica completa basta un tocco. La copertura si simula anche con `o` sul CoreS3 e con **Coprire** / **Sveglia lo sciame** nella preview. La soglia di prossimità per la mano va provata sul pannello reale.
 
 ## Skill
 La cartella `.agents/skills/creature-lab-m5stack/` contiene la skill aggiornata. Apri questa radice come progetto in Codex e richiama `creature-lab-m5stack` oppure descrivi l'esperimento. Non è una skill installata automaticamente. La cartella è nascosta nei file manager che nascondono i dotfile.
@@ -90,8 +93,62 @@ Compilazioni WebAssembly con LLVM/LLD 23.1.6 e Arduino con M5Stack ESP32 3.3.10,
 
 Sul display live, in qualunque stato, trascina dai primi 14 pixel superiori verso il basso. Per chiudere trascina verso l’alto dalla maniglia inferiore. Anche un gesto breve di almeno 25 pixel completa il movimento se abbastanza veloce. Il menu intercetta il contatto per tutta la sua durata. Il tempo biologico, i sensori e l’audio continuano a funzionare.
 
-La colonna sinistra regola modalità aereo, modalità giorno (fondo chiaro), volume e luminosità. La luminosità minima corrisponde a 18/255 di retroilluminazione, il volume minimo silenzia lo speaker. A destra si leggono nutrimento, umore, energia e socialità. Il pigmento dei valori vitali varia continuamente verso il rosso. Le quattro impostazioni si salvano al rilascio, in Preferences sul dispositivo e nella memoria locale del browser quando disponibile.
+Scorri orizzontalmente sul pannello, fuori dalle barre di luminosità e volume. I quattro punti in basso indicano la pagina.
 
-Il prototipo non apre sessioni Wi-Fi, Bluetooth o ESP-NOW. Sul CoreS3 il comando aereo sospende un eventuale driver Wi-Fi già attivo, conserva la configurazione e chiede la riassociazione di una stazione precedentemente connessa. A radio già spenta continua a funzionare offline. Nella preview luminosità e modalità aereo sono simulate, il volume controlla il canale Web Audio dopo l’attivazione del suono. La diagnostica RGB565 conserva la propria palette di riferimento.
+- Nella seconda pagina tocca la barra oppure trascinala fino al valore voluto. Il valore viene applicato al rilascio, così attraversare una soglia durante il trascinamento non cambia stato. Per un singolo punto usa − o +. Scorri fuori dalle barre per cambiare pagina. Ogni riga indica il valore, il passo e quanto manca alla prossima variazione ordinaria. In Malato il conto alla rovescia di nutrimento è separato dagli urti. Un individuo si spegne a ogni contatto, il primo dopo due secondi e i successivi ogni quattro. L’ultimo rimane fino al limite di un’ora. Nutrire sospende gli urti. La soglia di guarigione è 21.
+- La terza pagina apre dieci stati di prova. Nascita riporta all’uovo. Unisono è locale e non invita altre schede. Le prove possono cambiare la partita, anche i valori necessari per entrare nello stato selezionato. La memoria attiva salva anche le modifiche tecniche.
+
+- La quarta pagina ha un solo pulsante rosso. **Un tap su RESET cancella subito la partita** e riporta all’uovo. Lo scorrimento laterale annulla il tap. Se presente, la microSD riceve una partita nuova in entrambe le copie anche quando il salvataggio automatico è disabilitato. Attendi il messaggio `[VITA] reset verificato su entrambe le copie` prima di spegnere. Restano le impostazioni del dispositivo e i WAV.
+
+Ogni vittoria lascia cinque pallini del colore giocato. La sequenza è arancione, giallo, verde, azzurro, rosa e viola, poi ricomincia. Il riposo segue un ordine indipendente dal colore. Se la popolazione scende, rimangono in memoria anche i premi che non trovano spazio, visibili di nuovo quando si nutre lo sciame.
+
+### Memoria e audio su microSD
+
+Sul CoreS3 la seconda pagina mostra Memoria microSD, attiva come impostazione iniziale. Disattivarla sospende salvataggio e ripristino senza cancellare i file. Riattivarla salva la partita in corso. Il comando seriale `memoria` indica la copia verificata più recente. Il browser non tocca la scheda.
+
+I due file alternati `/harduino/vita0.bin` e `vita1.bin` contengono valori, timer, progressi di nascita e malattia, vittorie, colori e stadio. Il firmware salva ai cambiamenti con almeno 1,2 s fra le scritture e ogni 30 s durante la vita attiva. Le frazioni di tempo dopo l’ultimo salvataggio possono andare perse. Il tempo da spento non conta. Gioco, Storm e Unisono in corso tornano a uno stato stabile al riavvio.
+
+La scheda salva i progressi. I WAV presenti restano disponibili con il comando manuale `suona <categoria>`. L’ascolto manuale sostituisce temporaneamente la voce. Il cambio di stato o `sd on` riporta al suono normale. Il firmware non crea più trame WAV all’avvio.
+
+La colonna sinistra regola modalità aereo, modalità giorno (fondo chiaro), volume e luminosità. La luminosità minima corrisponde a 18/255 di retroilluminazione, il volume minimo silenzia lo speaker. A destra si leggono nutrimento, umore, energia e socialità. Il pigmento dei valori vitali varia continuamente verso il rosso. Volume, luminosità e modalità giorno si salvano al rilascio, in Preferences sul dispositivo e nella memoria locale del browser quando disponibile.
+
+All’avvio la radio ESP-NOW è attiva. AEREO la sospende fino al prossimo riavvio. Il comando seriale `radio on` la riattiva e stampa il rapporto senza invitare altri dispositivi. Una sessione già accettata conserva la sua scadenza locale. Nella preview luminosità e modalità aereo sono simulate, il volume controlla il canale Web Audio dopo l’attivazione del suono. La diagnostica RGB565 conserva la propria palette di riferimento.
 
 Nella barra superiore della tendina il CoreS3 mostra il campo Wi-Fi della rete associata e la percentuale letta dal suo AXP2101. Il rosso segnala una carica residua fino al 20%, il fulmine segnala la ricarica attiva. In anteprima si possono provare questi casi con “Stato dispositivo simulato”.
+
+
+### Provare Unisono fra CoreS3
+
+1. Carica lo sketch su almeno due schede vicine. Fai schiudere le creature, lasciale in vista live e disattiva la modalità aereo. Ogni creatura deve avere energia superiore a 80 e aver concluso il proprio cooldown (4 minuti).
+2. Apri il Monitor seriale di una sola scheda a 115200 baud. Invia `prova unisono` oppure `u`. L’origine stampa il numero della sessione; i partecipanti riportano lo stesso numero sulla propria seriale. Il comando usa il protocollo ESP-NOW v1 di TestSincronia sul canale 1, senza router.
+3. Controlla l’ingresso e il ritorno allo stato precedente. Il primo SYNC parte subito, poi ogni 2 s. Un ricevitore che perde il primo invito può entrare al successivo se restano almeno 2 s. Ogni partecipante segue il tempo trascorso dall’origine e può terminare anche perdendo il messaggio FINE.
+4. Per il confronto col firmware del docente, lascia una scheda con TestSincronia e invia lì `avvia`. HARDUINO segue la durata annunciata (10 s con il test originale). Il cooldown di ogni scheda dipende dal suo firmware. Verifica fisicamente anche l’inoltro e la continuità dopo la perdita dell’origine.
+
+### Invitare un'altra creatura dal gioco
+
+Dopo cinque battiti corretti, tieni un dito fermo durante Storm per 2,5 s. Lo sciame si raccoglie e manda un invito. Puoi sollevare il dito. Due HARDUINO aggiornati si scambiano offerta e disponibilità prima del SYNC che fa partire gli otto secondi di Unisono. Il mittente aspetta al massimo cinque secondi. Senza risposta si scioglie la raccolta e Storm arriva al termine. Un tap breve conserva la reazione di spavento.
+
+Il premio del gioco abilita il richiamo del mittente anche dopo il costo energetico dello Storm. Il cooldown resta attivo. Un ricevitore esterno segue le normali soglie della creatura. Dopo l'incontro avviato dal gioco il mittente torna Sveglio. Il comando seriale `prova unisono` rimane disponibile per il test diretto. Nella preview scegli Storm nel diagramma, tieni premuto sul display e, quando appare l'attesa, usa **Invito a Unisono simulato** per simulare la risposta.
+
+La voce usa la registrazione SVEGLIO 3 trasposta di un fattore 1,2. Gli otto secondi mono PCM16 a 22.050 Hz sono memorizzati in flash. Le interazioni usano frammenti, Storm li accompagna con richiami e Unisono presenta la frase intera.
+
+## Prova di inclinazione e suono
+
+In Arduino IDE apri Strumenti → Monitor seriale a 115200 baud. Invia `stato` per l’elenco, poi per esempio `stato sveglio`, `stato gioco fisico`, `stato storm`, `stato dorme` o `stato unisono`. Per una prova isolata di Unisono attiva prima la modalità aereo dalla tendina. Per invitare altri dispositivi usa `prova unisono` con la radio attiva.
+
+In preview usa Gravità X e Gravità Y. Inclinazione e rotazione spostano il punto di fuga. Lo sciame in volo segue debolmente il peso, mentre i pallini a terra rotolano. In Storm e Unisono il suono sale verso destra e verso l’alto, scende verso sinistra e verso il basso. Una scossa alza brevemente il tono. Il movimento è locale e non cambia la durata della sessione radio.
+
+## Prova audio e pulizia sulla scheda
+
+La voce principale usa SVEGLIO 3 integrato, senza riproduzione automatica dei WAV esterni. Le quattro barre hanno un effetto progressivo sul suono di fondo. Per confrontarle imposta gli altri tre valori a 80 nella seconda pagina del pannello.
+
+| Valore | Effetto da basso ad alto |
+|---|---|
+| Nutrimento | Voce esile e brontolio intermittente sotto 50. Il brontolio si attenua durante il pasto e tace nel sonno. A sazietà la voce è più piena. |
+| Energia | Oscillazione irregolare e tono calante a riposo, poi emissione più stabile. Il ritmo di Unisono rimane indipendente. |
+| Umore | Dal timbro scuro al timbro brillante. Scende di 1 ogni 20 secondi di attività senza gioco. |
+| Socialità | Dalla voce sola a una risposta ritardata di circa 158 ms alla velocità normale. |
+
+In Storm la pressione di 2,5 s apre l’invito. Il tap breve o la scossa portano a Spaventato.
+
+Con firmware aggiornato, dal Monitor seriale a 115200 baud invia un comando per volta. Con “wav verifica” controlli i vecchi file, con “wav pulisci” elimini solo quelli che hanno nome, dimensione e CRC32 uguali al backup originale. La verifica legge tutti i file candidati e può interrompere temporaneamente l’animazione. Il comando “sd” riepiloga i file. Restano sveglio_3.wav, ritiro_v1.wav, urto_v1.wav, i salvataggi e i file estranei o diversi. Il comando “radio” indica vicini, energia e attesa residua. “prova unisono” invia l’invito. Unisono dalla tendina rimane locale.
