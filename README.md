@@ -26,7 +26,7 @@ Il renderer C++ condiviso disegna puntini procedurali su nero. Il pallino bianco
 |---|---:|
 | Tre tap fuori tempo consecutivi | Tremore rosso di 250 ms, poi Spaventato |
 | Energia in attività / sonno | −1 ogni 60 s / +1 ogni 10 s. Risveglio a 100 |
-| Ingresso in Storm | Energia −20, umore +10, nutrimento −10 |
+| Ingresso in Storm | Umore +10, energia fino a −20 e nutrimento fino a −10. Il costo non porta l’energia sotto 35 né il nutrimento sotto 25 |
 | Finestra del battito | ±240 ms |
 | Ingresso nel gioco | Energia > 30 |
 | Storm | Al quinto battito; durata 16 s |

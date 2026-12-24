@@ -281,3 +281,9 @@ Per verificare le risposte dalla radice del progetto eseguire `c++ -std=c++17 te
 La voce dei tap ora usa una fondamentale più acuta, una seconda voce leggermente scordata e armoniche più limpide. Rimossi il soffio sintetico e la modulazione subarmonica dei richiami. Lo Storm si apre con un urletto di 820 ms. Picco della partita registrata in preview 19630/32767, senza saturazione. Da ascoltare sul CoreS3.
 
 Nella tendina il tasto rosso Nascita apre la quarta pagina. Il tempo della partita continua a scorrere e solo un nuovo tap su RESET cancella i progressi. Verificati in preview lo stato e i valori prima e dopo l’avviso, lo scorrimento all’indietro e il reset esplicito. Il test tests/birth_warning.cpp copre anche il contatto annullato e la richiesta di scrittura su microSD.
+
+## 24 dicembre 2026 · La vittoria non fa più ammalare
+
+Il costo fisso di −10 nutrimento e −20 energia portava a Malato partendo da nutrimento 30 e a Dorme partendo da energia 45. Ora si consuma solo ciò che supera nutrimento 25 ed energia 35. Lontano dalle soglie il costo è invariato e l’umore sale sempre di 10. Se un valore è già sotto il minimo resta com’è. I consumi ordinari continuano: chi gioca molto vicino alle soglie può ammalarsi o stancarsi poco dopo per il passare del tempo.
+
+I minimi 25 e 35 sono valori iniziali da provare con le persone. Test `c++ -std=c++17 tests/victory_cost.cpp -o /tmp/harduino-vittoria && /tmp/harduino-vittoria`: gioca cinque centri e attende la fine di Storm con nutrimento da 22 a 100 ed energia da 31 a 100. Superato su computer, fallisce con la regola precedente. Da provare sul CoreS3.

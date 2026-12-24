@@ -477,6 +477,13 @@ struct Creature {
     needCause[id]=cause;
     value=next;
   }
+  // Vincere stanca, ma non porta da solo a Malato (cibo <=20) o Dorme (energia <30).
+  // Il margine di 5 copre anche i consumi ordinari durante Storm.
+  static constexpr int victoryFoodFloor=25, victoryEnergyFloor=35;
+  static int victoryCost(float value,int cost,int floor){
+    const int available=int(value)-floor;
+    return available<0?0:available<cost?available:cost;
+  }
   static int ticks(uint32_t &clock,uint32_t dt,uint32_t period){
     const uint64_t total=uint64_t(clock)+dt;
     clock=total%period;
@@ -814,9 +821,9 @@ struct Creature {
       stormColor=invitationColor;
       invitationColor=(invitationColor+1)%6;
       rewardDots+=5;
-      changeNeed(1,energy,-20,victory);
+      changeNeed(1,energy,-victoryCost(energy,20,victoryEnergyFloor),victory);
       changeNeed(2,mood,10,victory);
-      changeNeed(0,food,-10,victory);
+      changeNeed(0,food,-victoryCost(food,10,victoryFoodFloor),victory);
 
     }
 
