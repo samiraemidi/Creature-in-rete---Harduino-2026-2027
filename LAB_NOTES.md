@@ -275,3 +275,9 @@ Verificati nel simulatore gli estremi del pavimento, la risposta ai tre tap e al
 Il motore condiviso sintetizza il fiato e tre risonanze vocali a 22.050 Hz. I tap sull’uovo, l’invito al gioco, i centri e gli errori hanno inflessioni distinte. I centri diventano più lunghi e acuti. Il quinto centro apre Storm con un urlo di 920 ms. I battiti proposti mantengono il riferimento ritmico. Restano invariati il silenzio volontario in Unisono, i controlli del menu e la logica della partita.
 
 Per verificare le risposte dalla radice del progetto eseguire `c++ -std=c++17 tests/tap_audio.cpp -o /tmp/harduino-tap && /tmp/harduino-tap`. Test su computer superato per uovo, errore, cinque centri, Storm e spavento. La registrazione di una partita nella preview ha raggiunto 16828/32767 senza saturazione. Da verificare la resa sull’altoparlante e la continuità audio con il carico dello Storm sul CoreS3.
+
+## Voce cristallina e avviso di nuova nascita
+
+La voce dei tap ora usa una fondamentale più acuta, una seconda voce leggermente scordata e armoniche più limpide. Rimossi il soffio sintetico e la modulazione subarmonica dei richiami. Lo Storm si apre con un urletto di 820 ms. Picco della partita registrata in preview 19630/32767, senza saturazione. Da ascoltare sul CoreS3.
+
+Nella tendina il tasto rosso Nascita apre la quarta pagina. Il tempo della partita continua a scorrere e solo un nuovo tap su RESET cancella i progressi. Verificati in preview lo stato e i valori prima e dopo l’avviso, lo scorrimento all’indietro e il reset esplicito. Il test tests/birth_warning.cpp copre anche il contatto annullato e la richiesta di scrittura su microSD.

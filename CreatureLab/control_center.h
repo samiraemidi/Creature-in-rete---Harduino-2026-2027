@@ -263,7 +263,11 @@ struct ControlCenter {
             (x-startX)*(x-startX)+(y-startY)*(y-startY)<225){
       resetRequested=true;open=false;
     }
-    else if(!cancel&&touch==pick&&key==option(x,y)){pendingState=key;open=false;}
+    else if(!cancel&&touch==pick&&key==option(x,y)){
+      // Nascita apre soltanto l'avviso. RESET richiede un nuovo contatto.
+      if(key==0)page=3;
+      else {pendingState=key;open=false;}
+    }
     touch=free;
   }
   void technical(PanelCanvas &g,const PanelPalette &p,const Creature &c) const {
@@ -318,7 +322,17 @@ struct ControlCenter {
     const int id[]={9,0,1,2,3,4,5,6,7,8};
     for(int i=0;i<10;i++){
       int x=11+151*(i%2),y=28+36*(i/2);
-      bool selected=id[i]==int(c.core.state())||(!i&&int(c.core.state())==10);
+      if(i==0){
+        const auto red=touch==pick&&key==0?PanelPalette::rgb(146,12,23):PanelPalette::rgb(201,22,38);
+        g.box(x,y,146,32,8,red);
+        g.box(x+12,y+9,3,9,1,65535);
+        g.box(x+12,y+20,3,3,1,65535);
+        g.text(x+24,y+13,name[i],65535);
+        g.line(x+129,y+12,x+133,y+16,65535);
+        g.line(x+133,y+16,x+129,y+20,65535);
+        continue;
+      }
+      bool selected=id[i]==int(c.core.state());
       g.box(x,y,146,32,8,selected?p.ink:touch==pick&&key==i?p.track:p.tile);
       g.box(x+10,y+13,6,6,3,selected?p.sheet:p.track);
       g.text(x+24,y+13,name[i],selected?p.sheet:p.ink);
@@ -347,7 +361,8 @@ struct ControlCenter {
       g.box(105,y-55,110,110,55,PanelPalette::rgb(255,103,84));
       g.box(106,y-51,108,106,53,PanelPalette::rgb(218,23,34));
       g.text(116,y-10,"RESET",65535,3);
-      g.text(100,186,"CANCELLA I PROGRESSI",palette.ink);
+      g.text(109,181,"UNA NUOVA NASCITA",palette.ink);
+      g.text(82,194,"CANCELLA TUTTI I PROGRESSI",palette.ink);
     }
     else {
     for(int i=0;i<2;++i){

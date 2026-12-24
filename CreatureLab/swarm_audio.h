@@ -154,29 +154,19 @@ struct SwarmAudio {
     throat=edgePhase=air=0;
     clip(front?3600:7600,cryLength);
   }
-  // Una sorgente glottale e tre formanti mobili. Il soffio passa nello
-  // stesso tratto vocale della parte intonata, anche durante l'urlo.
-  struct Formant {
-    float z1=0,z2=0,k=0;
-    void tune(float hz,float r){
-      k=2*r*creature_lab::detail::wave(creature_lab::detail::Tau*(.25f+hz/rate));
-    }
-    float sample(float x,float r){
-      const float y=(1-r)*x+k*z1-r*r*z2;
-      z2=z1;z1=y;return y;
-    }
-  } vowelA,vowelB,vowelC;
+  // Voce acuta ad armoniche legate alla fondamentale. La lieve scordatura
+  // della seconda voce dà luce senza aggiungere rumore o subarmoniche.
   enum Inflection { pleasure, fear, hit, miss, release };
   Inflection inflection=pleasure;
   int callLeft=0,callLength=1;
   float previousVoice=0,lastVoice=0;
-  float tension=0,larynx=0,vibrato=0,fold=0,breathy=0,callTail=0;
+  float tension=0,larynx=0,vibrato=0,haloPhase=0;
   void utter(Inflection kind,int step=1){
     previousVoice=lastVoice;
     inflection=kind;
     tension=clamp(step/(kind==hit?5.f:3.f),0,1);
-    const float duration=kind==release?.92f:kind==miss?.30f:kind==fear?.25f+.10f*tension:
-                         kind==hit?.32f+.20f*tension:.39f+.12f*tension;
+    const float duration=kind==release?.82f:kind==miss?.24f:kind==fear?.21f+.09f*tension:
+                         kind==hit?.27f+.17f*tension:.32f+.11f*tension;
     remaining=callLeft=callLength=int(rate*duration);
     feedback=previous=Bell{};
     fragmentLeft=replyLeft=0;
@@ -188,34 +178,23 @@ struct SwarmAudio {
     const int age=callLength-callLeft--;
     const float t=float(age)/callLength,u=1-t;
     const bool peak=inflection==release, tense=inflection==fear, wrong=inflection==miss;
-    const float rise=clamp(t*(peak?5.f:tense?10.f:3.3f),0,1);
-    const float arch=rise*(2-rise)*u;
-    const float opening=wrong?u*u:clamp(arch*(peak?1.45f:1.28f),0,1);
-    const float vibr=oscillator(vibrato,tense?18.f:5.1f+1.6f*opening);
-    const float base=peak?386:tense?371+70*tension:wrong?268:300+92*tension;
-    const float hz=base+(peak?310:tense?238:wrong?155:96+46*tension)*opening
-                  +vibr*(tense?31:peak?24:11)*opening;
-    if(!(age&15)){
-      vowelA.tune(620+360*opening,.974f);
-      vowelB.tune(1450+(peak?660:460)*opening+55*vibr,.965f);
-      vowelC.tune(2780+320*opening,.951f);
-    }
-    grain=1664525u*grain+1013904223u;
-    const float noise=float(grain>>16)/32768.f-1;
-    breathy+=.48f*(noise-breathy);
-    const float twin=oscillator(fold,hz*(tense?.53f:.503f)+4*vibr);
-    larynx+=hz*(1+(.046f+.055f*opening)*twin+.024f*breathy)/rate;
-    if(larynx>=1)larynx-=1;
-    const float g=larynx;
-    const float source=g<.39f?g*(.39f-g)*26.3f:0;
-    const float excitation=source-.26f+breathy*(.44f+.47f*t*t+(tense?.16f:0));
-    const float vowel=.40f*vowelA.sample(excitation,.974f)+1.08f*vowelB.sample(excitation,.965f)
-                     +1.01f*vowelC.sample(excitation,.951f);
-    const float env=clamp(age/(rate*(tense?.008f:.017f)),0,1)*clamp(u*2.6f,0,1)*(.50f+.50f*opening);
-    const float voiced=vowel*(1+.16f*twin)+.14f*excitation;
-    callTail+=.72f*(voiced-callTail);
+    const float rise=clamp(t*(peak?5.8f:tense?10.f:4.7f),0,1);
+    const float arch=rise*(2-rise);
+    const float opening=wrong?u*u:arch*(1-t*t*(peak?.83f:1.f));
+    const float vibr=oscillator(vibrato,tense?14.f:6.f+1.6f*opening);
+    const float base=peak?749:tense?718+112*tension:wrong?532:573+159*tension;
+    const float hz=base+(peak?621:tense?372:wrong?327:242+101*tension)*opening
+                  +vibr*(tense?28:peak?26:10)*opening;
+    const float a=oscillator(larynx,hz);
+    const float halo=oscillator(haloPhase,hz*1.004f+1.5f*vibr);
+    const float second=2*a*a-1, third=3*a-4*a*a*a;
+    const float shimmer=clamp((4180-3*hz)/600.f,0,1);
+    const float voiced=.50f*a+.14f*halo+(.15f+.13f*opening)*second
+                       +(.07f+.07f*opening)*shimmer*third;
+    const float env=clamp(age/(rate*(tense?.007f:.012f)),0,1)*clamp(u*2.35f,0,1)
+                    *(.56f+.44f*opening);
     // Una nuova sillaba può interrompere la precedente senza un salto di ampiezza.
-    lastVoice=previousVoice*clamp(1-age/96.f,0,1)+env*(peak?.69f:.55f+.06f*tension)*callTail;
+    lastVoice=previousVoice*clamp(1-age/96.f,0,1)+env*(peak?.55f:.36f+.09f*tension)*voiced;
     return lastVoice;
   }
   float cry(){
