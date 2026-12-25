@@ -18,10 +18,10 @@ static float expected(float p){
 }
 int main(){
   for(int i=0;i<1000;++i)assert(fabsf(Audio::purrEnvelope(i*.001f)-expected(i*.001f))<.05f);
-  // Meno di 50 pallini: a granelli. Da 50 in su: di respiro. Non cambia a metà carezza.
-  {auto c=in(State::Sveglio,16);assert(c.showPurr(4000));c.update(c.now+23);assert(c.audio.purrKind==Audio::purrGrains);
-   for(int i=0;i<60;++i){c.food=40;c.update(c.now+23);c.audio.render(pcm,c.core.state(),false);assert(c.audio.purrKind==Audio::purrGrains);}}
-  {auto c=in(State::Sveglio,17);assert(c.showPurr(4000));c.update(c.now+23);assert(c.audio.purrKind==Audio::purrBreathing);}
+  // Meno di 100 pallini: a granelli. Da 100 in su: di respiro. Non cambia a metà carezza.
+  {auto c=in(State::Sveglio,33);assert(c.showPurr(4000));c.update(c.now+23);assert(c.audio.purrKind==Audio::purrGrains);
+   for(int i=0;i<60;++i){c.food=60;c.update(c.now+23);c.audio.render(pcm,c.core.state(),false);assert(c.audio.purrKind==Audio::purrGrains);}}
+  {auto c=in(State::Sveglio,34);assert(c.showPurr(4000));c.update(c.now+23);assert(c.audio.purrKind==Audio::purrBreathing);}
   for(State s:{State::GiocoFisico,State::Storm,State::Unisono,State::Spaventato,State::Malato,State::Morto}){
     auto c=in(s);if(c.core.state()!=s)continue;assert(!c.showPurr(2000));c.update(c.now+23);assert(!c.audio.purring());}
   for(int kind:{Audio::purrBreathing,Audio::purrGrains})for(bool soft:{false,true}){

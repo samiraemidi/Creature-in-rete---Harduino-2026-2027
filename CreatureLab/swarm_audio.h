@@ -332,11 +332,11 @@ struct SwarmAudio {
   // Parte ancora da suonare, da 1 a 0.
   float ambientRest() const {return ambientLeft?float(ambientLeft)/score(ambientKind).length:0;}
 
-  // FUSA, scelte da Claudia: "di respiro" con 50 pallini o più, "a granelli" sotto i 50.
+  // FUSA, scelte da Claudia: "di respiro" con 100 pallini o più, "a granelli" sotto i 100.
   // Partono con la carezza e durano finché dura. Il suono si sceglie all'inizio.
   // Il respiro segue purrClock, lo stesso che gonfia e stringe lo sciame.
   enum Purr { purrBreathing, purrGrains };
-  static constexpr int purrFew=50, purrTick=64;
+  static constexpr int purrFew=100, purrTick=64;
   static constexpr float purrLevel=.27f, purrSleepLevel=.58f;
   static float purrCycle(bool asleep){return asleep?3.f:1.5f;}
   int purrKind=purrBreathing;

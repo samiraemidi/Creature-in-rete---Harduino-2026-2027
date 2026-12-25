@@ -410,9 +410,11 @@ Dalle osservazioni di Claudia: fusa incomprensibili, cerchio troppo circolare, s
 
 **Stormo** (`Flock` in `swarm_motion.h`). Sostituisce l’inseguimento del cerchio. La traccia del dito dura 0,52 s; ogni pallino la segue con ritardo, larghezza e prontezza propri, si allinea a pochi vicini e tiene 10 px di distanza. Al rilascio si scioglie in 1,2-2,9 s.
 
-**Fusa.** Respiro del 32% ogni 1,5 s (24% ogni 3 s nel sonno), onde di 3-4 px, colore ambra e rosa sui pallini, dimezzato su quelli vinti. Suono scelto da Claudia: a granelli con meno di 50 pallini, di respiro da 50. Sotto 11 di nutrimento è Malato e non fa fusa, quindi i granelli si sentono solo con nutrimento 11-16.
+**Fusa.** Respiro del 32% ogni 1,5 s (24% ogni 3 s nel sonno), onde di 3-4 px, colore ambra e rosa sui pallini, dimezzato su quelli vinti. Suono scelto da Claudia: a granelli con meno di 100 pallini, di respiro da 100 (il primo limite era 50, alzato perché restava una finestra troppo stretta). Fino a 10 di nutrimento è Malato e non fa fusa, quindi i granelli si sentono con nutrimento 11-33.
 
 **Sonno** (`Pile`). Gravità vera, passo fisso di 12,5 ms, urti con rimbalzo 0,35-0,50, attrito diverso per pallino. Quando il mucchio è calmo si ferma del tutto. Con `sleepAbyss` la gravità agisce anche in profondità: è la lettura di «la gravità può far andare i pallini anche in fondo e non farmeli più vedere», da confermare con Claudia. Prima i pallini andavano verso il fondo ma restavano visibili.
+
+Mentre dorme lo sciame non segue il dito e non mangia. Era già così; ora la regola sta in un punto solo, `followsFinger`, ed è coperta da `tests/sleep_pose.cpp`.
 
 | CoreS3, circa 200 pallini | Fotogrammi al secondo | Disegno |
 |---|---|---|

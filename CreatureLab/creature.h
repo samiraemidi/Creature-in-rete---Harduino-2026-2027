@@ -904,6 +904,9 @@ struct Creature {
   bool dropAsleep=false,wasAsleep=false;
   float sight(int i) const {return pile.ready?motion::Pile::sight(motion::pool().grains[i].z):1;}
   uint32_t ghostUntil=0;
+  // Chi segue il dito e mangia. Dorme non c'è: nel sonno i pallini obbediscono solo alla gravità
+  // (Claudia: "i pallini che dormono non seguono il dito e non mangiano"). Unico punto della regola.
+  static bool followsFinger(creature_lab::State s){return freeFlight(s)||s==creature_lab::State::Malato;}
   CREATURE_APART void moveSwarm(){
     using creature_lab::State;
     const auto state=core.state();
@@ -942,7 +945,7 @@ struct Creature {
     wasAsleep=state==State::Dorme;
     dropAsleep=false;
     // Lo stormo riguarda le carezze: in volo libero, non nel gioco.
-    bool follow=holding&&flock.length>2&&freeFlight(state)&&strokeSeen&&now-strokedAt<900;
+    bool follow=holding&&flock.length>2&&followsFinger(state)&&freeFlight(state)&&strokeSeen&&now-strokedAt<900;
     float leadX=fingerX,leadY=fingerY;
     if(!holding&&int32_t(ghostUntil-now)>0&&ghostUntil){ // dito finto per le prove
       const float a=now*.0011f;follow=freeFlight(state);
@@ -1091,7 +1094,7 @@ struct Creature {
     const float pull=stormPending?1:gathering?clamp(float(now-holdStart)/gatherMs,0,1):0;
     gatherAmount+=(pull-gatherAmount)*smoothing(dt,140);
     audio.gather=gatherAmount;
-    const bool exploring=holding&&(previous==State::Malato||(touchBeganAwake&&freeFlight(previous)))&&dragDistance<15&&food<100; // sazia: non mangia
+    const bool exploring=holding&&followsFinger(previous)&&(touchBeganAwake||previous==State::Malato)&&dragDistance<15&&food<100; // sazia: non mangia
     curiosity+=((exploring?clamp((now-holdStart)/850.f,0,1):0)-curiosity)*smoothing(dt,exploring?80:360);
     updatePurr(dt,previous);
     if(pokes&&now-previousTap>tapGapMs)pokes=0;
