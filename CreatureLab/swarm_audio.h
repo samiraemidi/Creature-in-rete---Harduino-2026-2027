@@ -434,6 +434,15 @@ struct SwarmAudio {
   int purrTicks=0;
   uint32_t purrDice=1;
   float dice(){purrDice^=purrDice<<13;purrDice^=purrDice>>17;purrDice^=purrDice<<5;return float(purrDice>>8)*(1/16777216.f);}
+  // ASCOLTO GUIDATO (comando "ascolta"): una parte del suono alla volta, per capire
+  // a orecchio quale gratta. Non tocca bisogni né salvataggi.
+  enum Part { everything, silence, pureTone, recording, voiceOnly, purrOnly, lessBass };
+  int part=everything,partCursor=0;
+  float partPhase=0,thin=0,thinner=0;
+  void listenTo(int which){
+    part=which;joinLeft=joinLength;partPhase=thin=thinner=0;
+    partCursor=rate;                      // la registrazione comincia con quasi mezzo secondo muto
+  }
   float duck=1;   // quanto resta della voce di fondo sotto paesaggio e fusa
 
   void render(int16_t *out,creature_lab::State state,bool muted){
@@ -547,10 +556,23 @@ struct SwarmAudio {
       duck+=.0004f*((purrOn?.35f:ambientLeft&&!ambientQuiet?.5f:1.f)-duck);
       mix*=duck;
       if(ambientLeft)mix+=quiet*ambient();
-      if(purrOn||purrGain>0)mix+=purrSample();
+      const float purr=purrOn||purrGain>0?purrSample():0;
+      mix+=purr;
+      if(part==voiceOnly)mix=(resting?1.f:bed*(animated?1:.87f+ambience))*source;
+      else if(part==purrOnly)mix=purr;
       low+=.057f*(mix-low); // passa-alto a circa 200 Hz, prima della conversione mono PCM16
       deep+=.057f*(mix-low-deep); // secondo passa-alto: l'altoparlantino non rende i bassi, li fa gracchiare
       float sound=mix-low-deep;
+      if(part==silence)sound=0;
+      else if(part==pureTone)sound=.11f*oscillator(partPhase,660); // picco come la voce
+      else if(part==recording){
+        sound=.3f*sveglio3[partCursor]*(1/32768.f);
+        if(++partCursor==sampleCount)partCursor=0;
+      }else if(part==lessBass){
+        thin+=.133f*(sound-thin);         // altri due passa-alto, a circa 500 Hz
+        thinner+=.133f*(sound-thin-thinner);
+        sound-=thin+thinner;
+      }
       if(joinLeft){
         // Nel nuovo stato la registrazione riparte: il salto si scioglie in 15 ms.
         if(joinLeft==joinLength)join=lastSound-sound;

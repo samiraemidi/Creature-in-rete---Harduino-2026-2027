@@ -157,6 +157,20 @@ Sotto 100 di energia, tre pallini per ogni punto mancante si staccano dallo scia
 
 `massimo 80` abbassa il tetto dell’altoparlante quando la tendina è a 100, da 30 a 100. Serve per cercare a orecchio il punto più forte che resta pulito. Vale fino al riavvio e non cambia il volume salvato.
 
+## Ascolto guidato dal Monitor seriale
+
+`ascolta` suona sette prove di 4 secondi, separate da una pausa, e scrive il numero di ognuna. `ascolta 2` ne suona una sola, `ascolta stop` ferma. Bisogni e salvataggi non cambiano.
+
+| Numero | Che cosa suona | Se gratta |
+|---|---|---|
+| 1 | Silenzio, altoparlante acceso | Disturbo elettrico della scheda |
+| 2 | Tono puro | Altoparlante o amplificatore |
+| 3 | Registrazione originale SVEGLIO 3 | La registrazione di partenza |
+| 4 | Solo voce | L’elaborazione della voce, se la 3 è pulita |
+| 5 | Solo fusa | Le fusa |
+| 6 | Tutto, con meno bassi | Confrontare con la 7 |
+| 7 | Tutto | Se la 6 è più pulita, sono i bassi |
+
 ## Sonno e gravità
 
 Chi dorme è un mucchio con peso, inerzia, urti e attrito. Non segue il dito e non mangia, nemmeno tenendo il dito fermo: la regola è `followsFinger` in `creature.h`. Inclinando la creatura scivola, si ammucchia contro la parete e si riversa. Con lo schermo verso l’alto un movimento fa cadere i pallini in fondo alla stanza, fino a sparire. Dopo 4 secondi di quiete, o con una carezza, riaffiorano. Il numero dei pallini e i bisogni non cambiano. Per tenerli sempre in vista metti `sleepAbyss=false` in `swarm_motion.h`; l’attesa è `sleepSurfaceS`.

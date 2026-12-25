@@ -48,5 +48,19 @@ int main(){
     const int jump=abs(x[at]-x[at-1]);worst=jump>worst?jump:worst;
   }
   printf("salto al cambio di stato: %d\n",worst);assert(worst<40);
+  // Ascolto guidato: ogni parte parte e finisce senza click, il silenzio è zero.
+  for(int part=Audio::silence;part<=Audio::lessBass;++part){
+    static Audio a;a=Audio{};a.needs(90,60,90,90);
+    std::vector<int16_t> x;run(a,State::Sveglio,80,x);
+    if(part==Audio::purrOnly||part==Audio::lessBass)a.startPurr(Audio::purrBreathing,false,0,7);
+    size_t at=x.size();a.listenTo(part);run(a,State::Sveglio,170,x);
+    assert(abs(x[at]-x[at-1])<40);
+    double power=0;int top=0;
+    for(size_t i=at+Audio::rate/2;i<x.size();++i){power+=double(x[i])*x[i];top=abs(x[i])>top?abs(x[i]):top;}
+    printf("ascolta %d: rms %.0f picco %d\n",part,sqrt(power/(x.size()-at-Audio::rate/2)),top);
+    assert(part==Audio::silence?top==0:top>1500&&top<12000);
+    at=x.size();a.listenTo(Audio::everything);run(a,State::Sveglio,4,x);
+    assert(abs(x[at]-x[at-1])<40);
+  }
   puts("Suono pulito OK");
 }

@@ -440,6 +440,49 @@ static void setVolume(int volume){
     panel.settings.volume==0?" -> speaker spento, microfono acceso":"");
 }
 
+// ASCOLTO GUIDATO: sette parti del suono, una alla volta. Se gratta anche il tono
+// puro è l'altoparlante; se gratta il silenzio è elettrico; altrimenti è il nostro suono.
+static constexpr uint32_t listenMs=4000, listenGapMs=700;
+static int listenStep=-1, listenLast=0;
+static uint32_t listenAt=0;
+static bool listenGap=false;
+static void stopListening(){
+  if(listenStep<0)return;
+  listenStep=-1;
+  AudioLock lock;creature.audio.listenTo(lab::SwarmAudio::everything);creature.hidePurr();
+}
+static void playPart(uint32_t now){
+  using A=lab::SwarmAudio;
+  static constexpr struct {const char *name;int part;bool purr;} parts[]={
+    {"silenzio",A::silence,false},{"tono puro",A::pureTone,false},{"registrazione originale",A::recording,false},
+    {"solo voce",A::voiceOnly,false},{"solo fusa",A::purrOnly,true},{"tutto, con meno bassi",A::lessBass,true},
+    {"tutto",A::everything,true}};
+  const auto &p=parts[listenStep];
+  bool purring=true;
+  {AudioLock lock;creature.audio.listenTo(p.part);if(p.purr)purring=creature.showPurr(listenMs);}
+  listenAt=now;listenGap=false;
+  Serial.printf("[ASCOLTA] %d di 7: %s%s\n",listenStep+1,p.name,purring?"":" (fusa non disponibili in questo stato)");
+}
+static void startListening(const char *what){
+  if(!strcmp(what,"stop")){stopListening();Serial.println("[ASCOLTA] fermato");return;}
+  if(bench::on()||!creature.hasHatched()||!speakerReady||panel.settings.volume==0){
+    Serial.println("[ASCOLTA] serve la creatura nata, il volume sopra zero e nessuna misura in corso");return;
+  }
+  const int n=atoi(what);
+  if(*what&&(n<1||n>7)){Serial.println("[ASCOLTA] scrivi ascolta, ascolta 1 ... ascolta 7, oppure ascolta stop");return;}
+  stopListening();
+  listenStep=n?n-1:0;listenLast=n?n-1:6;
+  playPart(millis());
+}
+static void serviceListening(uint32_t now){
+  if(listenStep<0)return;
+  if(bench::on()||!speakerReady){stopListening();return;}
+  if(!listenGap&&now-listenAt>=listenMs){
+    if(listenStep==listenLast){stopListening();Serial.println("[ASCOLTA] fine: quali numeri grattavano?");return;}
+    listenGap=true;AudioLock lock;creature.audio.listenTo(lab::SwarmAudio::silence);
+  }else if(listenGap&&now-listenAt>=listenMs+listenGapMs){++listenStep;playPart(now);}
+}
+
 static void listStates();
 static void radioReport(){
   uint8_t actual=0;wifi_second_chan_t second;
@@ -464,6 +507,7 @@ static void printHelp(){
   Serial.println("[CMD] respiro | vetro = prova i suoni del paesaggio (di solito uno a caso ogni 1-3 minuti)");
   Serial.println("[CMD] paesaggio = quando suona il prossimo e perche' aspetta | paesaggio 10 = fra 10 s");
   Serial.println("[CMD] fusa | fusa respiro | fusa granelli | aggiungi sonno = versione lenta, stormo = dito finto (8 s)");
+  Serial.println("[CMD] ascolta = sette prove di 4 s per capire che cosa gratta | ascolta 2 = solo la seconda | ascolta stop");
   Serial.println("[CMD] massimo 80 = prova un volume massimo piu' basso (da 30 a 100), fino al riavvio");
   Serial.println("[CMD] vittorie = quante sono | vittorie 14 = imposta (da 0 a 60), i bisogni non cambiano");
   Serial.println("[CMD] misura = durata di ogni fotogramma in 17 scene, due minuti, la partita non cambia");
@@ -598,6 +642,7 @@ static void runLine(char *line){
       long(int32_t(creature.ambientAt-creature.now)/1000),ambientReason(),creature.audio.ambients,creature.ambientCuts,panel.settings.volume);
     return;
   }
+  if(!strncmp(clean,"ascolta",7)&&(!clean[7]||clean[7]==' ')){startListening(clean[7]?clean+8:"");return;}
   if(!strncmp(clean,"massimo",7)&&(!clean[7]||clean[7]==' ')){
     const int n=atoi(clean+7);
     if(n>=30&&n<=100){
@@ -791,6 +836,11 @@ static const char* resetReason(){
 void setup(){
   auto cfg=M5.config();
   M5.begin(cfg);
+  {
+    // 44100 Hz è il doppio esatto dei nostri 22050. A 48000 il ricampionamento di
+    // M5Unified aggiungeva toni estranei: -43 dB per una nota a 3 kHz, ora -79.
+    auto speaker=M5.Speaker.config();speaker.sample_rate=44100;M5.Speaker.config(speaker);
+  }
 #if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
   // Senza un Monitor seriale che legge, ogni print bloccava il loop fino al
   // timeout (fermi di 2 s). Buffer ampio e timeout 0: il testo si perde, il gioco no.
@@ -955,6 +1005,7 @@ void loop(){
   unisono::aggiorna();   // a ogni giro, anche fra un fotogramma e l'altro
   const uint32_t now=millis();
   routeAudio(now);
+  serviceListening(now);
   sampleBlow(now,speakerPlayed&&now-speakerAt<110);
   if(view==lab::View::live){
     if(handPresent!=creature.blow.near){handPresent=creature.blow.near;handChanged=now;}

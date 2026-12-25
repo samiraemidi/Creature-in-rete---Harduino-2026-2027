@@ -489,3 +489,25 @@ Segnalazione di Claudia: gratta sempre, un po’ di più con le fusa, a volume m
 **Non misurato.** La distorsione acustica di amplificatore e altoparlante: microfono e altoparlante condividono lo stesso bus e non lavorano insieme. Da ascoltare con Claudia. Il comando seriale `massimo 80` prova un tetto più basso fino al riavvio; la costante è `speakerMax`.
 
 Restano secchi per scelta gli urti in Malato. Test nuovo: `tests/clean_audio.cpp`.
+
+### Seguito: gratta ancora un pochino
+
+Per Claudia gratta poco, anche con `massimo 80` e `massimo 60`. Il volume da solo quindi non lo spiega. L’uscita è stata ricostruita al computer dal codice di M5Unified 0.3.2.
+
+**Corretto.** M5Unified portava i nostri 22050 Hz a 48000 con una retta fra due campioni, e aggiungeva toni estranei. Ora esce a 44100, il doppio esatto.
+
+| Nota pura | Toni estranei a 48000 | A 44100 |
+|---|---|---|
+| 1000 Hz | -62 dB | -80 dB |
+| 3000 Hz | -43 dB | -79 dB |
+| 4000 Hz | -38 dB | -79 dB |
+
+Nella voce, che sta quasi tutta sotto 3000 Hz, il guadagno è piccolo: 4 dB fra 4 e 7 kHz, già a -65 dB. Può non bastare.
+
+**Escluso al computer.** Saturazione digitale: guadagno di M5Unified a volume 100 pari a 0,49 (`magnification` 4). Pochi bit utili: circa 65 dB fra voce e arrotondamento, 55 con `massimo 60`. Raccordo fra blocchi: M5Unified conserva la posizione fra un buffer e l’altro.
+
+**Sospetto più forte, da confermare a orecchio.** La registrazione SVEGLIO 3 ha già una vibrazione veloce, fra 25 e 150 Hz, del 31-48% secondo la banda. Nella stessa misura un tono puro dà 15% e un tono fatto raschiare apposta 24-30%. Non è stata modificata.
+
+**Non verificato.** Amplificatore AW88298: M5Unified lo usa a volume pieno, con boost e controllo automatico spenti. Il significato dei registri viene dai commenti di M5Unified, non dalla scheda tecnica.
+
+Il comando `ascolta` separa le cause a orecchio.

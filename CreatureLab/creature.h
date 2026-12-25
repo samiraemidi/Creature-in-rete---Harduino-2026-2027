@@ -659,6 +659,7 @@ struct Creature {
     if(purrOn){purrOn=false;audio.stopPurr(true);audio.purrGain=0;}
     purrShown=true;purrShowUntil=now+ms;purrAsked=kind;purrAskedSoft=soft;return true;
   }
+  void hidePurr(){purrShown=false;}
   void updatePurr(uint32_t dt,creature_lab::State state){
     if(purrShown&&int32_t(now-purrShowUntil)>=0)purrShown=false;
     const bool asleep=state==creature_lab::State::Dorme;
