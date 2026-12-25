@@ -266,9 +266,9 @@ struct SwarmAudio {
   // respiro: tre parziali lievemente stonate. vetro: quattro sinusoidi che ondeggiano piano.
   enum Ambient { respiro, vetro };
   static constexpr int ambientKinds=2, ambientYield=rate*6/100;
-  // Sempre sotto la voce della creatura, che nel sonno e nella noia è già bassa.
+  // Mentre suonano la voce di fondo si abbassa (duck), così si sentono anche a volume basso.
   static float ambientGain(creature_lab::State s){
-    return s==creature_lab::State::Dorme?.022f:s==creature_lab::State::Annoiato?.014f:.050f;
+    return s==creature_lab::State::Dorme?.045f:s==creature_lab::State::Annoiato?.034f:s==creature_lab::State::Malato?.070f:.090f;
   }
   struct Score {int length,in,out,holes,edge,from,span,shortest,extra;};
   static const Score &score(int kind){
@@ -329,6 +329,97 @@ struct SwarmAudio {
     }
     return env*tone;
   }
+  // Parte ancora da suonare, da 1 a 0.
+  float ambientRest() const {return ambientLeft?float(ambientLeft)/score(ambientKind).length:0;}
+
+  // FUSA, scelte da Claudia: "di respiro" con 50 pallini o più, "a granelli" sotto i 50.
+  // Partono con la carezza e durano finché dura. Il suono si sceglie all'inizio.
+  // Il respiro segue purrClock, lo stesso che gonfia e stringe lo sciame.
+  enum Purr { purrBreathing, purrGrains };
+  static constexpr int purrFew=50, purrTick=64;
+  static constexpr float purrLevel=.27f, purrSleepLevel=.58f;
+  static float purrCycle(bool asleep){return asleep?3.f:1.5f;}
+  int purrKind=purrBreathing;
+  bool purrOn=false,purrSoft=false,purrCut=false;
+  float purrClock=0,purrGain=0;
+  void startPurr(int kind,bool asleep,float clock,uint32_t seed){
+    purrOn=true;purrCut=false;
+    if(purrGain>0)return;                 // riprende la stessa carezza, stesso suono
+    purrKind=kind;purrSoft=asleep;purrClock=purrAt=clock;purrDice=seed?seed:1;
+    purrTicks=0;purrTrem=purrWait=0;purrBreath=purrBreathStep=0;
+    for(auto &p:purrPhase)p=0;
+    for(auto &g:grains)g=Speck{};
+  }
+  void stopPurr(bool now=false){purrOn=false;purrCut=now;}
+  bool purring() const {return purrGain>0;}
+  // x^0.2 senza libm, per 0<=x<=1.
+  static float fifthRoot(float x){
+    if(x<=.00001f)return 0;
+    float y=.3f+.7f*x;
+    for(int k=0;k<9;++k){const float y2=y*y;y-=(y2*y2*y-x)/(5*y2*y2);}
+    return y;
+  }
+  // Una inspirazione breve e una espirazione più ampia.
+  static float purrEnvelope(float p){
+    using creature_lab::detail::wave;
+    using creature_lab::detail::Tau;
+    if(p<.42f){const float a=wave(Tau*.5f*p/.42f);return a<=0?.12f:.12f+.66f*a*fifthRoot(a);}
+    const float a=wave(Tau*.5f*(p-.42f)/.58f);
+    return a<=.0001f?.12f:.12f+.88f*a/__builtin_sqrtf(fifthRoot(a));
+  }
+  float purrSample(){
+    if(!purrTicks){
+      // Controlli ogni 64 campioni, uniti da una retta: nessun gradino.
+      purrTicks=purrTick;
+      const float span=float(purrTick)/rate;
+      float drift=purrClock-purrAt;drift-=int(drift);
+      if(drift>.5f)drift-=1;else if(drift<-.5f)drift+=1;
+      purrAt+=span/purrCycle(purrSoft)+clamp(drift,-.1f,.1f)*.02f;
+      purrAt-=int(purrAt);if(purrAt<0)purrAt+=1;
+      float level=purrEnvelope(purrAt);
+      if(purrKind==purrBreathing){
+        const float am=clamp(.5f+.5f*oscillator(purrTrem,(purrSoft?11.f:18.f)*purrTick),0,1);
+        level*=.2f+.8f*am*__builtin_sqrtf(am);
+      }
+      purrBreathStep=(level-purrBreath)/purrTick;
+    }
+    --purrTicks;purrBreath+=purrBreathStep;
+    const float fade=purrOn?(purrSoft?.9f:.4f):purrCut?.12f:purrSoft?1.6f:.9f;
+    purrGain=clamp(purrGain+(purrOn?1:-1)/(fade*rate),0,1);
+    float tone=0;
+    if(purrKind==purrBreathing){
+      const float hz=440*(1+.004f*oscillator(purrPhase[4],.3f));
+      tone=.45f*(oscillator(purrPhase[0],hz)+.5f*oscillator(purrPhase[1],1.503f*hz)
+           +.45f*oscillator(purrPhase[2],2.004f*hz)+.12f*oscillator(purrPhase[3],3.005f*hz));
+    }else{
+      if(--purrWait<=0){
+        static constexpr float notes[]={330,440,495,660,880};
+        const float dense=purrSoft?14:24;
+        purrWait+=rate*(.6f+.8f*dice())/dense;
+        for(auto &g:grains)if(!g.left){
+          g.phase=0;g.hz=notes[int(dice()*4.999f)]*(.995f+.01f*dice());
+          g.size=.4f+.6f*dice();g.left=g.length=int(rate*(.030f+.040f*dice()));break;
+        }
+      }
+      for(auto &g:grains)if(g.left){
+        // Finestra di Hann: ogni granello nasce e muore a zero.
+        const float u=float(g.length-g.left--)/g.length;
+        tone+=g.size*(.5f-.5f*creature_lab::detail::wave(creature_lab::detail::Tau*(u+.25f)))*oscillator(g.phase,g.hz);
+      }
+      tone*=.62f;
+    }
+    // Dissolvenza a coseno, morbida ai due estremi.
+    const float soft=purrGain*purrGain*(3-2*purrGain);
+    return purrLevel*(purrSoft?purrSleepLevel:1)*soft*purrBreath*tone;
+  }
+  struct Speck {float phase=0,hz=440,size=0;int left=0,length=1;};
+  Speck grains[5];
+  float purrPhase[5]{},purrAt=0,purrTrem=0,purrWait=0,purrBreath=0,purrBreathStep=0;
+  int purrTicks=0;
+  uint32_t purrDice=1;
+  float dice(){purrDice^=purrDice<<13;purrDice^=purrDice>>17;purrDice^=purrDice<<5;return float(purrDice>>8)/16777216.f;}
+  float duck=1;   // quanto resta della voce di fondo sotto paesaggio e fusa
+
   void render(int16_t *out,creature_lab::State state,bool muted){
     using creature_lab::State;
 
@@ -435,7 +526,10 @@ struct SwarmAudio {
                +mouth+cry()+response()+utterance*(.59f+.41f*distanceGain);
       if(resting)mix=source+.06f*detail;
       else mix+=hungerVoice(hunger)*(chewing?.12f:1.f)*(animated?.32f:1.f);
+      duck+=.0004f*((purrOn?.35f:ambientLeft&&!ambientQuiet?.5f:1.f)-duck);
+      mix*=duck;
       if(ambientLeft)mix+=quiet*ambient();
+      if(purrOn||purrGain>0)mix+=purrSample();
       low+=.057f*(mix-low); // passa-alto a circa 200 Hz, prima della conversione mono PCM16
       out[i]=muted?0:int16_t(32767*clamp(mix-low,-.98f,.98f));
     }

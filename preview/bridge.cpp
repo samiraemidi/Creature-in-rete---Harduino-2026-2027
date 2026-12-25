@@ -68,7 +68,7 @@ uint16_t* panelFrame(uint32_t now){
 void tapBeat(){simulation().gesture(lab::lightShake);}
 void gesture(int e){
   if(e==lab::invite)session.invite(simulation().now);
-  else if(e==12)simulation().showPurr();
+  else if(e==12||e==13)simulation().showPurr(8000,e-12);
   else if(e>=10)simulation().playAmbient(e-10); // 10 respiro interrotto, 11 vetro
   else simulation().gesture(e);
 }
@@ -97,6 +97,7 @@ void param(int n,float v){
         case 7: creature.tilt=v; break;
         case 11: creature.tiltY=v; break;
         case 91: creature.turnRate=v; break;
+        case 103: creature.facing=v; break;
         case 8: creature.form=int(v); break;
         case 90: creature.stormIndex=uint32_t(v);break;
         case 9: creature.input.premuto=v!=0; break;
@@ -138,6 +139,7 @@ float get(int n){
         case 7: return creature.tilt;
         case 11: return creature.tiltY;
         case 91: return creature.turnRate;
+        case 103: return creature.facing;
         case 8: return creature.form;
         case 10: return creature.input.storm==creature_lab::StormMode::Intrusivo;
         case 14: return creature.blow.settings.minimum;
@@ -195,6 +197,7 @@ float get(int n){
         case 92: return lab::Creature::moodPeriodMs;
         case 52: return creature.rewardDots;
         case 101: return creature.coloredDots();
+        case 102: return creature.purr;
         case 51: return creature_lab::hatchTouches;
         case 50: return creature.rhythm.lastBeat && creature.now-creature.rhythm.lastBeat<170;
         case 46: return creature.rhythm.accentBeat+1;

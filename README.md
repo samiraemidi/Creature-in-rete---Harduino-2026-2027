@@ -141,11 +141,15 @@ In preview usa Gravità X e Gravità Y. Inclinazione e rotazione spostano il pun
 
 ## Carezze
 
-Scorrere il dito, anche in cerchio, è una carezza: +1 di umore, al massimo ogni 2 s. Lo sciame risponde facendo le **fusa**: si stringe un poco, vibra piano e onde morbide lo attraversano. Dopo il primo giro insegue anche il cerchio disegnato dal dito. Nel sonno la carezza non sveglia e la ricarica passa da +1 ogni 10 s a +1 ogni 2,5 s, con fusa più lente e leggere. Un tocco breve sveglia al rilascio. I valori delle fusa (stringimento, ampiezza, velocità delle onde) sono `purrAwake` e `purrAsleep` in `creature.h`. Dal Monitor seriale `fusa` le mostra per 6 secondi senza cambiare i bisogni.
+Scorrere il dito, anche in cerchio, è una carezza: +1 di umore, al massimo ogni 2 s. Lo sciame risponde facendo le **fusa**: si gonfia e si stringe come un respiro, e onde ambra e rosa attraversano i pallini. Da sveglia li richiama anche in uno **stormo** che segue la traccia del dito, qualunque forma disegni, si allunga e si ricompatta. Al rilascio prosegue per inerzia e si scioglie. Nel sonno la carezza non sveglia e la ricarica passa da +1 ogni 10 s a +1 ogni 2,5 s, con fusa più lente e leggere. Un tocco breve sveglia al rilascio. Le fusa si sentono: **a granelli** con meno di 50 pallini, **di respiro** da 50 in su. Il suono si sceglie all’inizio della carezza e segue il volume della tendina. I valori del movimento sono `purrAwake` e `purrAsleep` in `creature.h`, quelli del suono sono `purrFew`, `purrLevel` e `purrSleepLevel` in `swarm_audio.h`. Dal Monitor seriale `fusa` le mostra per 8 secondi senza cambiare i bisogni; si può aggiungere `respiro`, `granelli`, `sonno` o `stormo` (un dito finto).
+
+## Sonno e gravità
+
+Chi dorme è un mucchio con peso, inerzia, urti e attrito. Inclinando la creatura scivola, si ammucchia contro la parete e si riversa. Con lo schermo verso l’alto un movimento fa cadere i pallini in fondo alla stanza, fino a sparire. Dopo 4 secondi di quiete, o con una carezza, riaffiorano. Il numero dei pallini e i bisogni non cambiano. Per tenerli sempre in vista metti `sleepAbyss=false` in `swarm_motion.h`; l’attesa è `sleepSurfaceS`.
 
 ## Paesaggio sonoro
 
-Due suoni rari, **respiro interrotto** e **vetro**, sintetizzati in tempo reale. Un solo timer casuale, fra 2 e 5 minuti, ne sceglie uno. Suonano in Sveglio, Annoiato, Dorme e Malato, sotto la voce della creatura, e seguono il volume della tendina. Se c’è un altro suono aspettano, se arriva un gesto si ritirano. Le pause sono `ambientMinMs` e `ambientMaxMs` in `creature.h`, il volume è `ambientGain` in `swarm_audio.h`. Dal Monitor seriale `respiro` e `vetro` li fanno partire subito.
+Due suoni rari, **respiro interrotto** e **vetro**, sintetizzati in tempo reale. Un solo timer casuale, fra 1 e 3 minuti, ne sceglie uno. Suonano in Sveglio, Annoiato, Dorme e Malato, sotto la voce della creatura, e seguono il volume della tendina. Se c’è un altro suono aspettano, se arriva un gesto si ritirano e riprovano presto. A volume zero aspettano. Le pause sono `ambientMinMs` e `ambientMaxMs` in `creature.h`, il volume è `ambientGain` in `swarm_audio.h`. Dal Monitor seriale `respiro` e `vetro` li fanno partire subito, `paesaggio` dice quando tocca al prossimo e perché aspetta.
 
 ## Prova audio e pulizia sulla scheda
 

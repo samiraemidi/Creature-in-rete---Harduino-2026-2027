@@ -76,7 +76,7 @@ static uint32_t handChanged=0;
 struct TiltCalibration {
   static constexpr int sampleCount=64;
   float neutralZ=0,sumZ=0;
-  float anchor[3]={}, sumX=0, sumY=0, neutralX=0, neutralY=0, filteredX=0, filteredY=0;
+  float anchor[3]={}, sumX=0, sumY=0, neutralX=0, neutralY=0, filteredX=0, filteredY=0, facing=0;
   int samples=0;
 
   void begin(){
@@ -107,6 +107,7 @@ struct TiltCalibration {
       return;
     }
 
+    facing+=(z-facing)*(dt/(.12f+dt)); // schermo in su = 1
     filteredX=filterAxis(filteredX,x-neutralX,dt);
     filteredY=filterAxis(filteredY,y-neutralY,dt);
   }
@@ -372,6 +373,16 @@ static void audioTask(void*){
   }
 }
 
+static const char *ambientReason(){
+  switch(creature.ambientWait){
+    case lab::Creature::wrongState: return "stato senza paesaggio";
+    case lab::Creature::silent: return "volume a zero o altoparlante spento";
+    case lab::Creature::otherSound: return "altro suono in corso";
+    case lab::Creature::touching: return "dito sullo schermo";
+    case lab::Creature::settling: return "stato appena cambiato";
+    default: return "nessuno";
+  }
+}
 static void syncAudio(uint32_t now){
   const bool wanted=!creature.rhythm.muted&&view==lab::View::live;
   if(!wanted&&speakerPlayed){
@@ -385,6 +396,23 @@ static void syncAudio(uint32_t now){
     Serial.printf("[AUDIO] paesaggio: %s, stato=%s, prossimo fra circa %lu s\n",
       creature.audio.ambientKind==lab::SwarmAudio::respiro?"respiro interrotto":"vetro",
       stateName(creature.core.state()),(unsigned long)((creature.ambientAt-creature.now)/1000));
+  }
+  creature.audible=speakerReady&&panel.settings.volume>0&&wanted;
+  static int heardWait=lab::Creature::counting;
+  if(int(creature.ambientWait)!=heardWait){
+    heardWait=creature.ambientWait;
+    if(heardWait!=lab::Creature::counting)Serial.printf("[AUDIO] paesaggio rimandato: %s\n",ambientReason());
+  }
+  static unsigned heardCuts=0;
+  if(creature.ambientCuts!=heardCuts){
+    heardCuts=creature.ambientCuts;
+    Serial.printf("[AUDIO] paesaggio interrotto da un gesto, riprova fra circa %ld s\n",long(int32_t(creature.ambientAt-creature.now)/1000));
+  }
+  static unsigned heardPurrs=0;
+  if(creature.purrs!=heardPurrs){
+    heardPurrs=creature.purrs;
+    Serial.printf("[AUDIO] fusa %s%s, pallini=%d\n",creature.audio.purrKind==lab::SwarmAudio::purrGrains?"a granelli":"di respiro",
+      creature.purrSoft?" nel sonno":"",3*int(creature.food));
   }
   if(audioUnderruns.load()!=reportedUnderruns&&now-lastUnderrunWarn>=1000){
     Serial.printf("[AUDIO] WARN flusso interrotto %lu volte (totale), stato=%s\n",
@@ -422,8 +450,9 @@ static void printHelp(){
   Serial.println("[CMD] AUDIO: v volume 0/40/75/100 | + / - volume +-10 | 1 2 3 bip di prova | m guadagno atmosfera");
   Serial.println("[CMD] VIDEO: d diagnostica | f fotogramma confronto | l live | b cronometra il disegno");
   Serial.println("[CMD] SENSI: s IMU on/off | c calibra | o copertura | r scossa ritmica");
-  Serial.println("[CMD] respiro | vetro = prova i suoni del paesaggio (di solito uno a caso ogni 2-5 minuti)");
-  Serial.println("[CMD] fusa = mostra per 6 s la risposta alle carezze, senza toccare lo schermo");
+  Serial.println("[CMD] respiro | vetro = prova i suoni del paesaggio (di solito uno a caso ogni 1-3 minuti)");
+  Serial.println("[CMD] paesaggio = quando suona il prossimo e perche' aspetta | paesaggio 10 = fra 10 s");
+  Serial.println("[CMD] fusa | fusa respiro | fusa granelli | aggiungi sonno = versione lenta, stormo = dito finto (8 s)");
   Serial.println("[CMD] GIOCO: g gioco | u invito Unisono | t variante Storm | e energia 75/85 | n nutrimento 0");
 }
 
@@ -539,9 +568,20 @@ static void runLine(char *line){
     if(!started)Serial.printf("[AUDIO] suono non avviato: stato %s o altro suono in corso\n",stateName(creature.core.state()));
     return;
   }
-  if(!strcmp(clean,"fusa")){
-    if(creature.showPurr())Serial.println("[CMD] fusa per 6 s, i bisogni non cambiano");
+  if(!strncmp(clean,"fusa",4)&&(!clean[4]||clean[4]==' ')){
+    const int kind=strstr(clean,"respiro")?lab::SwarmAudio::purrBreathing:strstr(clean,"granelli")?lab::SwarmAudio::purrGrains:-1;
+    bool shown;
+    {AudioLock lock;shown=creature.showPurr(8000,kind,strstr(clean,"sonno")?1:-1);
+      if(shown&&strstr(clean,"stormo"))creature.ghostUntil=creature.now+8000;}
+    if(shown)Serial.println("[CMD] fusa per 8 s, i bisogni non cambiano");
     else Serial.printf("[CMD] fusa non mostrate: stato %s\n",stateName(creature.core.state()));
+    return;
+  }
+  if(!strncmp(clean,"paesaggio",9)&&(!clean[9]||clean[9]==' ')){
+    // Con un numero avvicina solo il prossimo suono: parte dal timer, come sempre.
+    if(clean[9]){AudioLock lock;creature.planAmbient();creature.ambientAt=creature.now+1000*constrain(atoi(clean+10),0,300);}
+    Serial.printf("[AUDIO] paesaggio: prossimo fra %ld s, attesa=%s, suonati=%u, interrotti=%u, volume=%d\n",
+      long(int32_t(creature.ambientAt-creature.now)/1000),ambientReason(),creature.audio.ambients,creature.ambientCuts,panel.settings.volume);
     return;
   }
   if(strcmp(clean,"stato")==0||strcmp(clean,"stati")==0){listStates();return;}
@@ -673,6 +713,8 @@ static void runKey(int key){
       Serial.printf("Soffio: mic=%d prossimita=%d raw=%.3f filtrato=%.3f IR=%u esito=%d tocchi=%d scala=%.2f\n",
                     micAvailable,proximityAvailable,creature.blow.raw,creature.blow.filtered,
                     unsigned(proximityReading),int(creature.blow.status),creature.core.cracks(),creature.shownScale);
+      Serial.printf("[IMU] inclinazione=%.2f/%.2f schermo_in_su=%.2f mucchio: fermo=%d caduta=%.2f\n",creature.tilt,creature.tiltY,
+        creature.facing,creature.pile.still,creature.pile.fall);
       Serial.printf("Stato=%d (%s) generazione=%lu\n",int(creature.core.state()),stateName(creature.core.state()),
                     static_cast<unsigned long>(creature.core.generation()));
       Serial.printf("Ritmo: fase=%d stadio=%d battiti=%d esito=%d eco=%lu/%lu ms\n",
@@ -876,6 +918,7 @@ void loop(){
         // Nel sonno si segue la discesa del pannello, opposta alla X accelerometrica.
         creature.tilt=-tilt.filteredX;
         creature.tiltY=tilt.filteredY;
+        creature.facing=tilt.samples==tilt.sampleCount?tilt.facing:0;
         const float deviation=fabsf(sqrtf(x*x+y*y+z*z)-1.f);
         if(tilt.samples==tilt.sampleCount){
           if(!haveGravity){gravityX=x;gravityY=y;gravityZ=z;haveGravity=true;}

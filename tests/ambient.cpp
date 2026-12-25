@@ -7,9 +7,7 @@ using creature_lab::State;
 using Audio=lab::SwarmAudio;
 static int16_t pcm[Audio::block];
 static void run(lab::Creature& c,int ms){
-  static int rest=0;
   for(int i=0;i<ms;i+=23){c.update(c.now+23);c.audio.render(pcm,c.core.state(),false);}
-  (void)rest;
 }
 static lab::Creature in(State s){
   lab::Creature c;c.reset();c.update(100);c.forceState(State::Sveglio);c.food=80;run(c,200);
@@ -47,7 +45,7 @@ int main(){
     auto c=in(State::Sveglio);assert(c.playAmbient(1));run(c,2000);
     c.beginTouch(20,200);c.endTouch(60);run(c,150);assert(!c.audio.ambientLeft&&!c.playAmbient(0));
   }
-  // Un solo timer: in tre ore di vita da 36 a 90 suoni in tutto, con entrambi i tipi.
+  // Un solo timer: in tre ore di vita da 60 a 180 suoni in tutto, con entrambi i tipi.
   {
     auto c=in(State::Sveglio);
     unsigned heard=0;int kinds[2]={};uint32_t last=0;
@@ -56,12 +54,19 @@ int main(){
       c.update(c.now+23);c.audio.render(pcm,c.core.state(),false);
       if(c.audio.ambients!=heard){
         heard=c.audio.ambients;++kinds[c.audio.ambientKind];
-        if(last)assert(c.now-last>=120000&&c.now-last<=301000);
+        if(last)assert(c.now-last>=60000&&c.now-last<=182000);
         last=c.now;
       }
     }
     printf("Tre ore: respiro %d, vetro %d\n",kinds[0],kinds[1]);
-    assert(heard>=36&&heard<=90&&kinds[0]>8&&kinds[1]>8);
+    assert(heard>=60&&heard<=180&&kinds[0]>15&&kinds[1]>15);
+  }
+  // A volume zero il suono aspetta invece di consumarsi in silenzio, e parte appena si può sentire.
+  {
+    auto c=in(State::Sveglio);c.audible=false;
+    for(int i=0;i<10;++i){c.food=80;c.mood=90;c.energy=80;run(c,30000);}
+    assert(!c.audio.ambients&&c.ambientWait==lab::Creature::silent);
+    c.audible=true;run(c,100);assert(c.audio.ambients==1);
   }
   puts("Paesaggio sonoro OK");
 }

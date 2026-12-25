@@ -401,3 +401,26 @@ Claudia ha scelto la risposta definitiva alle carezze: «Lo sciame si stringe e 
 Tutti i valori sono in `purrAwake` e `purrAsleep`, l’effetto in `applyPurr`. Mancano di proposito in Spaventato e Malato. Il pallino del gioco non vibra. Il comando seriale `fusa` le mostra per 6 secondi.
 
 Sul CoreS3, avviate dal seriale: 30 fps in Sveglio (disegno da 5,6 a circa 7 ms) e in Dorme (da 5,5 a circa 7 ms). Memoria libera 21 KB, minimo 14,6 KB. Le carezze col dito e il cerchio sono verificati solo al computer.
+
+### Stormo, fusa, sonno e suoni casuali, seconda versione
+
+Dalle osservazioni di Claudia: fusa incomprensibili, cerchio troppo circolare, suoni casuali non sentiti, rimbalzi del sonno poco naturali.
+
+**Suoni casuali.** Il timer funzionava e i suoni partivano da soli, ma spesso con il volume a zero, a un livello di 6-10 dB sotto la voce, ogni 2-5 minuti, o venivano interrotti da un gesto durante l’inizio. Ora: pausa 1-3 minuti, livello più alto, voce di fondo dimezzata mentre suonano, attesa se il volume è zero, nuovo tentativo entro 20-40 s se interrotti. Partenze, rinvii e motivi sono nel log.
+
+**Stormo** (`Flock` in `swarm_motion.h`). Sostituisce l’inseguimento del cerchio. La traccia del dito dura 0,52 s; ogni pallino la segue con ritardo, larghezza e prontezza propri, si allinea a pochi vicini e tiene 10 px di distanza. Al rilascio si scioglie in 1,2-2,9 s.
+
+**Fusa.** Respiro del 32% ogni 1,5 s (24% ogni 3 s nel sonno), onde di 3-4 px, colore ambra e rosa sui pallini, dimezzato su quelli vinti. Suono scelto da Claudia: a granelli con meno di 50 pallini, di respiro da 50. Sotto 11 di nutrimento è Malato e non fa fusa, quindi i granelli si sentono solo con nutrimento 11-16.
+
+**Sonno** (`Pile`). Gravità vera, passo fisso di 12,5 ms, urti con rimbalzo 0,35-0,50, attrito diverso per pallino. Quando il mucchio è calmo si ferma del tutto. Con `sleepAbyss` la gravità agisce anche in profondità: è la lettura di «la gravità può far andare i pallini anche in fondo e non farmeli più vedere», da confermare con Claudia. Prima i pallini andavano verso il fondo ma restavano visibili.
+
+| CoreS3, circa 200 pallini | Fotogrammi al secondo | Disegno |
+|---|---|---|
+| Sveglio | 30 | 8-9 ms |
+| Fusa | 30 | 13 ms |
+| Fusa e stormo (dito finto) | 30 | 20 ms |
+| Dorme, caduta e fusa | 30 | fino a 23 ms |
+
+La prima stesura scendeva a 22-25 fps. Hanno contato: niente posto a terra calcolato per chi vola, niente punti di scia nascosti, vicini cercati una volta per fotogramma, pezzi rari fuori dal ciclo del disegno.
+
+Test nuovi: `tests/swarm_motion.cpp` e `tests/purr_audio.cpp`. Solo al computer: inclinazioni e caduta in fondo nel sonno, livelli, assenza di click e saturazione. Da provare a mano: gli stessi movimenti sulla scheda e l’ascolto delle fusa.
