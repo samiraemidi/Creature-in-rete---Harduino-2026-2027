@@ -76,6 +76,20 @@ struct SwarmAudio {
     return original*dry+wet*(1-dry);
   }
   static float clamp(float x,float a,float b){return x<a?a:x>b?b:x;}
+  // Fino a .7 non tocca nulla; oltre piega piano verso .98, senza spigoli.
+  static float softLimit(float x){
+    const float a=x<0?-x:x;
+    if(a<=.7f)return x;
+    const float over=a-.7f,y=.7f+over*creature_lab::detail::inverse(1+over*(1/.28f));
+    return x<0?-y:y;
+  }
+  // Lettura fra due campioni. Con un cursore a velocità variabile, prendere il
+  // campione intero più vicino ne ripete o ne salta uno ogni tanto: gratta.
+  static float sampled(int n,float f){
+    if(n>=sampleCount)n-=sampleCount;
+    const int m=n+1==sampleCount?0:n+1;
+    return (sveglio3[n]+f*(sveglio3[m]-sveglio3[n]))*(1/32768.f);
+  }
   void clip(int start,int length){
     fragment=start;fragmentLength=fragmentLeft=length;
   }
@@ -237,7 +251,8 @@ struct SwarmAudio {
     const float pitch=508+94*lift-61*b+9*release*wobble;
     const float vowel=oscillator(snorePhase,pitch);
     const float halo=oscillator(throatPhase,2.008f*pitch+5*lift);
-    const float grain=sveglio3[2200+int(u*51000)]*(1/32768.f);
+    const float at=u*51000;
+    const float grain=sampled(2200+int(at),at-int(at));
     return (.072f*lift+.046f*release*(1+.19f*wobble))*(vowel+.31f*halo)
            +(.26f*lift+.14f*release)*grain;
   }
@@ -273,8 +288,8 @@ struct SwarmAudio {
   struct Score {int length,in,out,holes,edge,from,span,shortest,extra;};
   static const Score &score(int kind){
     static constexpr Score scores[ambientKinds]={
-      {rate*45/10,rate*16/10,rate*18/10, 9,50,rate,rate*26/10,rate*15/1000,rate*55/1000},
-      {rate*55/10,rate*18/10,rate*22/10,10,60,rate*13/10,rate*29/10,rate*10/1000,rate*30/1000}};
+      {rate*45/10,rate*16/10,rate*18/10, 9,110,rate,rate*26/10,rate*15/1000,rate*55/1000},
+      {rate*55/10,rate*18/10,rate*22/10,10,110,rate*13/10,rate*29/10,rate*10/1000,rate*30/1000}};
     return scores[kind];
   }
   int ambientKind=respiro,ambientLeft=0,ambientQuiet=0; // ambientQuiet>0: si sta ritirando
@@ -321,7 +336,8 @@ struct SwarmAudio {
       const int in=age-holeAt[k],out=holeAt[k]+holeFor[k]-age;
       if(in<=0||out<=0)continue;
       const int edge=in<out?in:out;
-      env*=edge>=s.edge?0:1-float(edge)/s.edge;
+      const float u=edge>=s.edge?1:float(edge)*(1/110.f);
+      env*=1-u*u*(3-2*u);              // 5 ms ad angoli tondi: il buco si sente, il click no
     }
     if(ambientQuiet){
       env*=float(ambientQuiet)/ambientYield;
@@ -379,7 +395,7 @@ struct SwarmAudio {
       float level=purrEnvelope(purrAt);
       if(purrKind==purrBreathing){
         const float am=clamp(.5f+.5f*oscillator(purrTrem,(purrSoft?11.f:18.f)*purrTick),0,1);
-        level*=.2f+.8f*am*__builtin_sqrtf(am);
+        level*=.5f+.5f*am*__builtin_sqrtf(am); // a 18 Hz, più profondo di così sembra un raschio
       }
       purrBreathStep=(level-purrBreath)/purrTick;
     }
@@ -427,6 +443,7 @@ struct SwarmAudio {
     const bool animated=state==State::Storm||state==State::Unisono;
     const bool sick=state==State::Malato, anxious=sick||state==State::Spaventato;
     if(state!=lastState){
+      joinLeft=joinLength;
       breathIndex=0;tone=0;swell=chorusPhase=pressure=0;
       if(state==State::Dorme||state==State::Morto)callLeft=replyLeft=0;
       if(anxious)atmosphere=feedback=previous=Bell{};
@@ -466,28 +483,30 @@ struct SwarmAudio {
         const float u=1-float(nextBite)/(rate*136/1000);
         const float envelope=clamp(u*14,0,1)*clamp((.76f-u)*2,0,1);
         const float h=oscillator(chewPhase,1020-550*u+30*(biteIndex%3));
-        const int n=3300+(biteIndex%7)*815+int(u*2450);
-        mouth=envelope*(.102f*h+.50f*sveglio3[n]*(1/32768.f));
+        const float at=u*2450;
+        mouth=envelope*(.102f*h+.50f*sampled(3300+(biteIndex%7)*815+int(at),at-int(at)));
       }else nextBite=0;
       // Il fondo non scandisce note ripetute. Le voci brevi appartengono ai gesti.
       float source=0;
       if(state!=State::Morto){
-        const int next=mainCursor+1==sampleCount?0:mainCursor+1;
-        source=(sveglio3[mainCursor]+fraction*(sveglio3[next]-sveglio3[mainCursor]))*(1/32768.f);
+        source=sampled(mainCursor,fraction);
         if(animated)source=shifted(source);
         if(state==State::Storm){
           // Una pulsazione per ogni respiro della nube (1,5 s).
           const float tide=.5f+.5f*oscillator(swell,2.f/3);
-          const float echo=sveglio3[(mainCursor+sampleCount-3860)%sampleCount]*(1/32768.f);
+          const float echo=sampled(mainCursor+sampleCount-3860,fraction);
           source=(.71f+.26f*tide)*source+(.17f+.20f*gather)*echo;
         }else if(state==State::Unisono){
           // Le ottave e la quinta si aprono sul battito comune a 90 bpm.
           const float beat=.5f+.5f*oscillator(swell,1.5f);
           const float crest=beat*beat*beat;
           const float arc=.5f+.5f*oscillator(chorusPhase,.75f);
-          const float fifth=sveglio3[(mainCursor*3/2+2700)%sampleCount]*(1/32768.f);
+          // La quinta avanza di un campione e mezzo e non torna al punto di partenza
+          // con il giro della registrazione: si ritira per 50 ms prima e dopo.
+          const int edge=mainCursor<sampleCount-mainCursor?mainCursor:sampleCount-mainCursor;
+          const float fifth=sampled((mainCursor*3/2+2700)%sampleCount,(mainCursor&1)*.5f)*(edge<1100?edge*(1/1100.f):1.f);
           const float high=sveglio3[(mainCursor*2+5200)%sampleCount]*(1/32768.f);
-          const float wide=sveglio3[(mainCursor+sampleCount-7000)%sampleCount]*(1/32768.f);
+          const float wide=sampled(mainCursor+sampleCount-7000,fraction);
           const float mass=(1.03f+.30f*crest)*source+(.37f+.28f*arc)*fifth+
             (.22f+.45f*crest+.19f*accent)*high+.28f*wide;
           pressure+=.08f*(mass-pressure);
@@ -506,8 +525,7 @@ struct SwarmAudio {
         }
         if(alive){
           // Risposta della stessa registrazione, 158 ms più indietro.
-          const int past=mainCursor>=3484?mainCursor-3484:sampleCount+mainCursor-3484;
-          source=(1-.35f*echo)*source+echo*sveglio3[past]*(1/32768.f);
+          source=(1-.35f*echo)*source+echo*sampled(mainCursor+sampleCount-3484,fraction);
           if(resting)source=.045f*source+breath()*(1-.12f*tired*(1-sway));
           tone+=cutoff*(source-tone);
           source=tone+(.10f+.37f*bright)*(source-tone);
@@ -531,11 +549,22 @@ struct SwarmAudio {
       if(ambientLeft)mix+=quiet*ambient();
       if(purrOn||purrGain>0)mix+=purrSample();
       low+=.057f*(mix-low); // passa-alto a circa 200 Hz, prima della conversione mono PCM16
-      out[i]=muted?0:int16_t(32767*clamp(mix-low,-.98f,.98f));
+      deep+=.057f*(mix-low-deep); // secondo passa-alto: l'altoparlantino non rende i bassi, li fa gracchiare
+      float sound=mix-low-deep;
+      if(joinLeft){
+        // Nel nuovo stato la registrazione riparte: il salto si scioglie in 15 ms.
+        if(joinLeft==joinLength)join=lastSound-sound;
+        const float u=float(joinLeft--)*(1.f/joinLength);
+        sound+=join*u*u*(3-2*u);
+      }
+      lastSound=sound;
+      out[i]=muted?0:int16_t(32767*softLimit(sound));
     }
     remaining=feedback.left>callLeft?feedback.left:callLeft;
   }
-  float low=0;
+  static constexpr int joinLength=rate*15/1000;
+  int joinLeft=0;
+  float low=0,deep=0,join=0,lastSound=0;
   void transition(creature_lab::State state){
     if(state==creature_lab::State::Dorme){fragmentLeft=0;feedback=previous=Bell{};return;}
     if(state==creature_lab::State::Malato||state==creature_lab::State::Spaventato){flinch(false);return;}

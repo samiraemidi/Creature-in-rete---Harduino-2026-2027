@@ -196,6 +196,10 @@ static volatile bool speakerReady=false;
 static bool lastListen=false, listenKnown=false;
 static int savedWins=0;
 static uint32_t renderUs=0, transferUs=0, worstFrameUs=0, lastSoundRetry=0;
+// Volume dell'altoparlante quando la tendina è a 100, in percentuale. Il comando
+// "massimo 80" lo prova a orecchio fino al riavvio; per tenerlo si cambia qui.
+static int speakerMax=100;
+static uint8_t speakerVolume(int volume){return uint8_t(volume*speakerMax*255/10000);}
 static void routeAudio(uint32_t now){
   // CoreS3: ES7210 e AW88298 condividono I2S1. Mai aprire RX e TX insieme.
   const bool listen=!bench::sound()&&(creature.rhythm.muted||panel.settings.volume==0||
@@ -223,7 +227,7 @@ static void routeAudio(uint32_t now){
     lastSoundRetry=now;
     AudioLock lock;
     speakerReady=M5.Speaker.begin();
-    if(speakerReady){M5.Speaker.setVolume(panel.settings.volume*255/100);M5.Speaker.setChannelVolume(0,255);}
+    if(speakerReady){M5.Speaker.setVolume(speakerVolume(panel.settings.volume));M5.Speaker.setChannelVolume(0,255);}
     else Serial.println("[AUDIO] ERRORE: M5.Speaker.begin() fallito, riprovo");
   }
 }
@@ -316,7 +320,7 @@ static void applyControls(const lab::DeviceSettings &before){
   if(before.airplane!=s.airplane&&!applyAirplane(s.airplane)){
     s.airplane=before.airplane;Serial.println("Cambio radio fallito");
   }
-  if(before.volume!=s.volume&&speakerReady){AudioLock lock;M5.Speaker.setVolume(s.volume*255/100);}
+  if(before.volume!=s.volume&&speakerReady){AudioLock lock;M5.Speaker.setVolume(speakerVolume(s.volume));}
   if(before.brightness!=s.brightness)M5.Display.setBrightness(s.backlight());
   if(!panel.captures()&&preferencesReady&&s.packed()!=savedSettings){
     if(settings.putUInt("control",s.packed()))savedSettings=s.packed();
@@ -430,7 +434,7 @@ static void syncAudio(uint32_t now){
 
 static void setVolume(int volume){
   panel.settings.volume=lab::DeviceSettings::limited(volume);
-  if(speakerReady){AudioLock lock;M5.Speaker.setVolume(panel.settings.volume*255/100);}
+  if(speakerReady){AudioLock lock;M5.Speaker.setVolume(speakerVolume(panel.settings.volume));}
   if(preferencesReady&&settings.putUInt("control",panel.settings.packed()))savedSettings=panel.settings.packed();
   Serial.printf("[CMD] volume=%d (salvato)%s\n",panel.settings.volume,
     panel.settings.volume==0?" -> speaker spento, microfono acceso":"");
@@ -460,6 +464,7 @@ static void printHelp(){
   Serial.println("[CMD] respiro | vetro = prova i suoni del paesaggio (di solito uno a caso ogni 1-3 minuti)");
   Serial.println("[CMD] paesaggio = quando suona il prossimo e perche' aspetta | paesaggio 10 = fra 10 s");
   Serial.println("[CMD] fusa | fusa respiro | fusa granelli | aggiungi sonno = versione lenta, stormo = dito finto (8 s)");
+  Serial.println("[CMD] massimo 80 = prova un volume massimo piu' basso (da 30 a 100), fino al riavvio");
   Serial.println("[CMD] vittorie = quante sono | vittorie 14 = imposta (da 0 a 60), i bisogni non cambiano");
   Serial.println("[CMD] misura = durata di ogni fotogramma in 17 scene, due minuti, la partita non cambia");
   Serial.println("[CMD] GIOCO: g gioco | u invito Unisono | t variante Storm | e energia 75/85 | n nutrimento 0");
@@ -591,6 +596,15 @@ static void runLine(char *line){
     if(clean[9]){AudioLock lock;creature.planAmbient();creature.ambientAt=creature.now+1000*constrain(atoi(clean+10),0,300);}
     Serial.printf("[AUDIO] paesaggio: prossimo fra %ld s, attesa=%s, suonati=%u, interrotti=%u, volume=%d\n",
       long(int32_t(creature.ambientAt-creature.now)/1000),ambientReason(),creature.audio.ambients,creature.ambientCuts,panel.settings.volume);
+    return;
+  }
+  if(!strncmp(clean,"massimo",7)&&(!clean[7]||clean[7]==' ')){
+    const int n=atoi(clean+7);
+    if(n>=30&&n<=100){
+      speakerMax=n;
+      if(speakerReady){AudioLock lock;M5.Speaker.setVolume(speakerVolume(panel.settings.volume));}
+    }else if(clean[7])Serial.println("[CMD] massimo: da 30 a 100");
+    Serial.printf("[CMD] massimo=%d (fino al riavvio), volume tendina=%d\n",speakerMax,panel.settings.volume);
     return;
   }
   if(!strncmp(clean,"vittorie",8)&&(!clean[8]||clean[8]==' ')){

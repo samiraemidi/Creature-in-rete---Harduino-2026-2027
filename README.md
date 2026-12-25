@@ -153,6 +153,10 @@ Sotto 100 di energia, tre pallini per ogni punto mancante si staccano dallo scia
 
 `misura` cronometra ogni immagine in 17 scene per due minuti, con una creatura provvisoria. Alla fine la partita torna com’era.
 
+## Volume massimo dal Monitor seriale
+
+`massimo 80` abbassa il tetto dell’altoparlante quando la tendina è a 100, da 30 a 100. Serve per cercare a orecchio il punto più forte che resta pulito. Vale fino al riavvio e non cambia il volume salvato.
+
 ## Sonno e gravità
 
 Chi dorme è un mucchio con peso, inerzia, urti e attrito. Non segue il dito e non mangia, nemmeno tenendo il dito fermo: la regola è `followsFinger` in `creature.h`. Inclinando la creatura scivola, si ammucchia contro la parete e si riversa. Con lo schermo verso l’alto un movimento fa cadere i pallini in fondo alla stanza, fino a sparire. Dopo 4 secondi di quiete, o con una carezza, riaffiorano. Il numero dei pallini e i bisogni non cambiano. Per tenerli sempre in vista metti `sleepAbyss=false` in `swarm_motion.h`; l’attesa è `sleepSurfaceS`.

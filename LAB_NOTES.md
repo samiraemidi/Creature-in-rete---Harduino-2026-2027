@@ -459,3 +459,33 @@ Provato e scartato: copiare l’immagine sull’altro processore. Rendeva il dis
 **Resta.** Storm muove 2048 punti più le loro compagne e ridisegna tutto lo schermo: circa 27 immagini al secondo. Per arrivare a 30 servirebbero meno punti, da decidere con Claudia. Movimento solo per pixel interi per le teste più grandi: invariato.
 
 **Vittorie dal seriale.** `vittorie N`, da 0 a 60 (`mostWins`). Test nuovo: `tests/tired.cpp`.
+
+## Suono che grattava, 25 dicembre 2026
+
+Segnalazione di Claudia: gratta sempre, un po’ di più con le fusa, a volume massimo.
+
+**Causa trovata nel segnale.** L’eco della voce leggeva la registrazione al campione intero più vicino. Quando la creatura è un po’ stanca la voce rallenta, e ogni tanto un campione si ripeteva. Lo stesso difetto era nel respiro del sonno, nella masticazione e nella quinta di Unisono. Ora tutte le letture passano da `sampled`, che interpola.
+
+| Misura al computer, mix finale | Prima | Dopo |
+|---|---|---|
+| Click della voce in 8 secondi, energia 95 | 52 | 0 |
+| Disturbo aggiunto dall’eco rispetto alla voce, energia 90 | -28 dB | tolto |
+| Click durante “Respiro interrotto” / “Vetro” | 28 / 17 | 0 / 0 |
+| Salto peggiore al cambio di stato | 3466 | 0 |
+| Ruvidità delle fusa di respiro (voce: 24%) | 40% | 27% |
+| Energia della voce sotto 200 Hz | 9,6% | 2,8% |
+
+**Altre correzioni.**
+- Buchi di respiro e vetro: rampe da 5 ms ad angoli tondi, prima 2-3 ms diritte.
+- Cambio di stato: il salto si scioglie in 15 ms.
+- Fusa di respiro: tremolo profondo 50%, prima 80%. Ritmo e note uguali.
+- Secondo passa-alto a 200 Hz: l’altoparlantino non rende quei bassi.
+- Limite morbido oltre il 70%, al posto del taglio netto.
+
+**Volume.** Il massimo dell’altoparlante è lo stesso. La voce perde circa 1 dB, tutto nei bassi. A volume 100 M5Unified dimezza il segnale, quindi i picchi arrivano fra il 5% e il 28% del fondo scala nelle scene normali: niente saturazione digitale.
+
+**Sul CoreS3, volume 100.** 0 interruzioni, 0 blocchi rifiutati, 0 campioni al limite, picco 6411 su 32767 con le fusa. Tutte le scene restano a 33 ms di mediana, Storm a 38. Memoria libera 20.020 byte, minimo 14.800.
+
+**Non misurato.** La distorsione acustica di amplificatore e altoparlante: microfono e altoparlante condividono lo stesso bus e non lavorano insieme. Da ascoltare con Claudia. Il comando seriale `massimo 80` prova un tetto più basso fino al riavvio; la costante è `speakerMax`.
+
+Restano secchi per scelta gli urti in Malato. Test nuovo: `tests/clean_audio.cpp`.
