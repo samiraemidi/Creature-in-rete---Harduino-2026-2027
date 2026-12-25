@@ -511,3 +511,5 @@ Nella voce, che sta quasi tutta sotto 3000 Hz, il guadagno è piccolo: 4 dB fra 
 **Non verificato.** Amplificatore AW88298: M5Unified lo usa a volume pieno, con boost e controllo automatico spenti. Il significato dei registri viene dai commenti di M5Unified, non dalla scheda tecnica.
 
 Il comando `ascolta` separa le cause a orecchio.
+
+**Prova a orecchio di Claudia, 25 dicembre, versione `7f31c58` sul CoreS3.** Grattano, "pochissimo forse", la 2 (tono puro) e la 3 (registrazione originale). Non ha segnalato la 4, 5, 6 e 7, cioè voce, fusa e insieme. Il tono puro non contiene nulla di nostro: il residuo indica altoparlante o amplificatore. La registrazione nella prova 3 suona senza il taglio dei bassi che ha nella voce. SVEGLIO 3 e il volume massimo restano come sono.
