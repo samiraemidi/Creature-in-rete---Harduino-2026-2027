@@ -11,15 +11,20 @@ using fireflies::Point;
 using fireflies::unit;
 using creature_lab::detail::wave;
 using creature_lab::detail::Tau;
+using creature_lab::detail::inverse;
+using creature_lab::detail::root;
 constexpr int most=300, cells=896;
 inline float limit(float v,float a,float b){return v<a?a:v>b?b:v;}
 
 struct Grain {float x,y,z,vx,vy,vz;}; // z: profondità in pixel, 0 = vetro
 struct Bird {float x,y,vx,vy,weight;};
+struct Body {float r,bounce,grip,air;};   // come rotola e rimbalza ognuno: non cambia mai
 struct Ripple {int8_t x,y;uint8_t light,mix,pink;}; // fusa già calcolate, ottavi di pixel
 struct Pool {
   Grain grains[most];
   Bird birds[most];
+  Body bodies[most];bool made;
+  uint8_t down[most];                 // 1: è a terra o sta cadendo, lo muove solo il mucchio
   Point shown[most];                  // ultima posizione disegnata, senza le fusa
   int16_t next[most],head[cells];
   Ripple ripples[most];
@@ -50,15 +55,15 @@ struct Pile {
   static constexpr float gravity=900;      // px/s²
   static constexpr float fastest=520;      // px/s
   static constexpr float bounceFrom=34;    // sotto questa velocità d'urto non rimbalza
-  static constexpr float stepS=.0125f;
+  static constexpr float stepS=.0175f;     // un passo dura al massimo così: due per immagine
   static constexpr float wakeSlope=.045f;  // quanto deve cambiare la gravità per rimetterli in moto
   static float radius(int i){return i?3.3f+1.3f*unit(i,41):8.f;}
   static float bounce(int i){return .35f+.15f*unit(i,42);}
   static float grip(int i){return .09f+.12f*unit(i,43);}   // attrito volvente
   static float air(int i){return .25f+.35f*unit(i,44);}
-  static float depth(float z){return -.05f-z/110;}         // profondità usata dalla prospettiva
+  static float depth(float z){return -.05f-z*(1/110.f);}         // profondità usata dalla prospettiva
   // Luce rimasta a quella profondità: 1 dove si dorme, 0 in fondo.
-  static float sight(float z){return fireflies::ease((fireflies::perspective(depth(z))-.195f)/.24f);}
+  static float sight(float z){return fireflies::ease((fireflies::perspective(depth(z))-.195f)*(1/.24f));}
   static float home(int i){return i?120+75*unit(i,46):90.f;} // fin dove torna chi riaffiora
   bool ready=false,still=false,rising=false;
   float risen=0,fall=0,quiet=99,seenX=0,seenY=0,seenZ=0; // fall: quanto la profondità attira, da 0 a 1
@@ -95,17 +100,23 @@ struct Pile {
     if((tiltX-leanX)*(tiltX-leanX)+(slopeZ-leanY)*(slopeZ-leanY)>wakeSlope*wakeSlope){leanX=tiltX;leanY=slopeZ;steady=0;}
     Pool &p=pool();
     const float flat=1-tiltX*tiltX-slopeZ*slopeZ;
-    const float down=flat>.0225f?__builtin_sqrtf(flat):.15f;
-    for(;seconds>.0005f;seconds-=stepS){
-      const float dt=seconds<stepS?seconds:stepS;
+    const float down=flat>.0225f?root(flat):.15f;
+    if(seconds<=.0005f)return;
+    embody(p);
+    // Passi tutti uguali. Un'immagine in ritardo non ne chiede tanti da far tardare anche la prossima.
+    int steps=int(seconds/stepS)+1;
+    const float dt=limit(seconds/steps,0,.025f);
+    if(steps>4)steps=4;
+    for(;steps>0;--steps){
       age+=dt;steady+=dt;
       const float assest=7*fireflies::ease((steady-1.3f)/2.5f);
       // Addormentandosi scendono leggeri, uno dopo l'altro, poi pesano davvero.
       const float landing=fireflies::ease((age-.15f)/1.5f);
       for(int i=0;i<count;++i){
+        if(!p.down[i])continue;
         Grain &g=p.grains[i];
-        const float own=landing+(1-landing)*.35f*fireflies::ease((age-.5f*unit(i,45))/.3f);
-        const float pull=gravity*dt*own,drag=1-dt*(air(i)+assest+1.5f*(1-landing));
+        const float own=landing+(1-landing)*.35f*fireflies::ease((age-.5f*unit(i,45))*(1/.3f));
+        const float pull=gravity*dt*own,drag=1-dt*(p.bodies[i].air+assest+1.5f*(1-landing));
         g.vx=(g.vx+tiltX*pull)*drag;g.vy=(g.vy+down*pull)*drag;g.vz=(g.vz+slopeZ*pull)*drag;
         g.vx=limit(g.vx,-fastest,fastest);g.vy=limit(g.vy,-fastest,fastest);g.vz=limit(g.vz,-2*fastest,2*fastest);
         g.x+=g.vx*dt;g.y+=g.vy*dt;g.z+=g.vz*dt;
@@ -113,6 +124,7 @@ struct Pile {
       if(rising){
         int missing=0;risen+=dt;
         for(int i=0;i<count;++i){
+          if(!p.down[i])continue;
           Grain &g=p.grains[i];
           const float far=g.z-home(i);
           if(far<10)continue;
@@ -124,8 +136,9 @@ struct Pile {
       collide(p,count);
       float top=0,sum=0;
       for(int i=0;i<count;++i){
+        if(!p.down[i])continue;
         Grain &g=p.grains[i];
-        const float r=radius(i),mu=grip(i),e=bounce(i);
+        const float r=p.bodies[i].r,mu=p.bodies[i].grip,e=p.bodies[i].bounce;
         touch(g.y,g.vy,g.vx,g.vz,-floor+r,floor-r,mu,e);
         touch(g.x,g.vx,g.vy,g.vz,-wall+r,wall-r,mu,e);
         touch(g.z,g.vz,g.vx,g.vy,r,deep-r,mu,e);
@@ -155,28 +168,34 @@ private:
     const float slide2=a*a+b*b;
     if(slide2<=0)return;
     const float lost=mu*hit*(hit>bounceFrom?1+e:1);
-    const float keep=slide2>lost*lost?1-lost/__builtin_sqrtf(slide2):0;
+    const float keep=slide2>lost*lost?1-lost*inverse(root(slide2)):0;
     a*=keep;b*=keep;
   }
+  static void embody(Pool &p){
+    if(p.made)return;
+    for(int i=0;i<most;++i)p.bodies[i]={radius(i),bounce(i),grip(i),air(i)};
+    p.made=true;
+  }
   static void collide(Pool &p,int count){
-    constexpr float cell=10;
+    constexpr float cell=1/10.f;
     constexpr int across=32,rows=28; // in profondità le file si ripetono: conta la distanza vera
     static_assert(across*rows<=cells);
     for(int c=0;c<across*rows;++c)p.head[c]=-1;
     // Ogni pallino guarda solo chi è già stato messo nelle nove caselle vicine.
     for(int i=0;i<count;++i){
+      if(!p.down[i])continue; // chi vola non urta chi è a terra
       Grain &a=p.grains[i];
-      const float ra=radius(i);
-      const int cx=int(limit((a.x+wall)/cell,0,across-1)),cz=int(a.z/cell);
+      const float ra=p.bodies[i].r;
+      const int cx=int(limit((a.x+wall)*cell,0,across-1)),cz=int(a.z*cell);
       for(int z=cz+rows-1;z<=cz+rows+1;++z)for(int x=cx?cx-1:0;x<=cx+1&&x<across;++x)
         for(int j=p.head[z%rows*across+x];j>=0;j=p.next[j]){
           Grain &b=p.grains[j];
           const float ry=b.y-a.y;
           if(ry>17||ry<-17)continue;
-          const float rx=b.x-a.x,rz=b.z-a.z,near=ra+radius(j),d2=rx*rx+ry*ry+rz*rz;
+          const float rx=b.x-a.x,rz=b.z-a.z,near=ra+p.bodies[j].r,d2=rx*rx+ry*ry+rz*rz;
           if(d2>=near*near)continue;
-          const float d=d2>.01f?__builtin_sqrtf(d2):.1f;
-          const float nx=d2>.01f?rx/d:0,ny=d2>.01f?ry/d:1,nz=d2>.01f?rz/d:0;
+          const float d=d2>.01f?root(d2):.1f,one=inverse(d);
+          const float nx=d2>.01f?rx*one:0,ny=d2>.01f?ry*one:1,nz=d2>.01f?rz*one:0;
           const float heavy=j==0?.12f:i==0?.88f:.5f; // il pallino guida sposta gli altri
           const float push=.55f*(near-d);
           a.x-=nx*push*(1-heavy);a.y-=ny*push*(1-heavy);a.z-=nz*push*(1-heavy);
@@ -230,7 +249,7 @@ struct Flock {
     }
     return newer;
   }
-  // tired: chi riposa a terra si alza dopo, e non tutti.
+  // tired: quanto riposa ognuno. Chi è a terra o sta cadendo non entra nello stormo e ne esce subito.
   template<class Tired> void step(uint32_t now,float seconds,bool active,float fx,float fy,int count,Tired tired){
     seconds=limit(seconds,0,.1f);
     if(active&&!on)age=0;
@@ -245,28 +264,31 @@ struct Flock {
         flow[k]={(a.x-b.x)*samples/memoryS,(a.y-b.y)*samples/memoryS};
       }
     }
-    float total=0,sx=0,sy=0;
+    float total=0,sx=0,sy=0;int awake=0;
     for(int i=1;i<count;++i){
       Bird &b=p.birds[i];
       const float rest=tired(i);
       if(on){
         const float dx=p.shown[i].x-fx,dy=p.shown[i].y-fy;
-        const float wait=.04f+.38f*unit(i,31)+(dx*dx+dy*dy)*(1/90000.f)+.45f*rest;
-        if(age>wait&&b.weight<1&&!(rest>.5f&&unit(i,33)>.65f)){
+        const float wait=.04f+.38f*unit(i,31)+(dx*dx+dy*dy)*(1/90000.f);
+        if(age>wait&&b.weight<1&&rest<=0){
           // Parte dal punto in cui si vede, senza salti.
           b.x=p.shown[i].x;b.y=p.shown[i].y;
           if(b.weight<=0)b.vx=b.vy=0;
           b.weight=1;
         }
-      }else if(b.weight>0)b.weight-=seconds/(1.2f+1.7f*unit(i,32));
+      }else if(b.weight>0)b.weight-=seconds*inverse(1.2f+1.7f*unit(i,32));
+      if(rest>0){if(b.weight>0)b.weight-=seconds*4;}else ++awake;
       if(b.weight<0)b.weight=0;
       total+=b.weight;sx+=b.weight*b.x;sy+=b.weight*b.y;
     }
-    amount=count>1?total/(count-1):0;
+    amount=awake?limit(total/awake,0,1):0;
     if(total>.5f){centerX=sx/total;centerY=sy/total;}
     neighbours(p,count,seconds);
-    for(float left=seconds;left>.0005f;left-=.036f){
-      const float dt=left<.036f?left:.036f;
+    if(seconds<=.0005f)return;
+    int steps=int(seconds/.042f)+1;
+    const float dt=seconds/steps;
+    for(;steps>0;--steps){
       for(int i=1;i<count;++i){
         Bird &b=p.birds[i];
         if(b.weight<=0)continue;
@@ -277,8 +299,8 @@ struct Flock {
           const float lag=(.05f+.95f*mine*mine)*samples*(.80f+.20f*wave(clock*.8f+group*1.7f));
           const int k=int(lag);const float u=lag-k;
           const Point at=fireflies::between(line[k],line[k<samples?k+1:k],u),way=flow[k];
-          const float speed=__builtin_sqrtf(way.x*way.x+way.y*way.y)+1;
-          const float tx=way.x/speed,ty=way.y/speed;
+          const float slow=inverse(root(way.x*way.x+way.y*way.y)+1);
+          const float tx=way.x*slow,ty=way.y*slow;
           // Larghezza che si apre e si richiude lungo il corpo, diversa per gruppo.
           const float open=20+13*wave(clock*1.3f+group*.9f)+1.1f*lag;
           const float side=open*(2.1f*unit(i,24)-1.05f)+27*wave(clock*1.25f+group*2.1f);
@@ -290,10 +312,10 @@ struct Flock {
           ax-=1.15f*b.vx;ay-=1.15f*b.vy;
         }
         const float strength=ax*ax+ay*ay;
-        if(strength>4.8e6f){const float cut=2190/__builtin_sqrtf(strength);ax*=cut;ay*=cut;}
+        if(strength>4.8e6f){const float cut=2190*inverse(root(strength));ax*=cut;ay*=cut;}
         b.vx+=ax*dt;b.vy+=ay*dt;
         const float top=300+190*unit(i,27),v2=b.vx*b.vx+b.vy*b.vy;
-        if(v2>top*top){const float cut=top/__builtin_sqrtf(v2);b.vx*=cut;b.vy*=cut;}
+        if(v2>top*top){const float cut=top*inverse(root(v2));b.vx*=cut;b.vy*=cut;}
         b.x+=b.vx*dt;b.y+=b.vy*dt;
         if((b.x<6&&b.vx<0)||(b.x>313&&b.vx>0))b.vx*=-.35f;
         if((b.y<6&&b.vy<0)||(b.y>233&&b.vy>0))b.vy*=-.35f;
@@ -303,14 +325,14 @@ struct Flock {
   }
 private:
   static void neighbours(Pool &p,int count,float dt){
-    constexpr float cell=10;
+    constexpr float cell=1/10.f;
     constexpr int across=32,rows=24;
     for(int c=0;c<across*rows;++c)p.head[c]=-1;
     const float follow=limit(3.2f*dt,0,.2f);
     for(int i=1;i<count;++i){
       Bird &a=p.birds[i];
       if(a.weight<=0)continue;
-      const int cx=int(limit(a.x/cell,0,across-1)),cy=int(limit(a.y/cell,0,rows-1));
+      const int cx=int(limit(a.x*cell,0,across-1)),cy=int(limit(a.y*cell,0,rows-1));
       int seen=0,looked=0; // pochi vicini bastano, come negli stormi veri
       for(int y=cy?cy-1:0;y<=cy+1&&y<rows&&seen<6&&looked<14;++y)for(int x=cx?cx-1:0;x<=cx+1&&x<across&&seen<6&&looked<14;++x)
         for(int j=p.head[y*across+x];j>=0&&seen<6&&looked<14;j=p.next[j]){
@@ -322,8 +344,8 @@ private:
           const float dx=(b.vx-a.vx)*follow*.5f,dy=(b.vy-a.vy)*follow*.5f;
           a.vx+=dx;a.vy+=dy;b.vx-=dx;b.vy-=dy;
           if(d2<spacing*spacing){
-            const float d=d2>.01f?__builtin_sqrtf(d2):.1f,push=1800*dt*(1-d/spacing);
-            const float nx=d2>.01f?rx/d:wave(i*2.4f),ny=d2>.01f?ry/d:wave(i*2.4f+Tau/4);
+            const float d=d2>.01f?root(d2):.1f,push=1800*dt*(1-d*(1/spacing)),one=inverse(d);
+            const float nx=d2>.01f?rx*one:wave(i*2.4f),ny=d2>.01f?ry*one:wave(i*2.4f+Tau/4);
             a.vx-=nx*push;a.vy-=ny*push;b.vx+=nx*push;b.vy+=ny*push;
           }
         }

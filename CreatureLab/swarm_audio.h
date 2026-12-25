@@ -72,7 +72,7 @@ struct SwarmAudio {
     if(phase<0)phase+=1024;
     const float other=phase<512?phase+512:phase-512;
     const float weight=(phase<512?phase:1024-phase)/512;
-    const float wet=(weight*readWindow(phase)+(1-weight)*readWindow(other))/32768.f;
+    const float wet=(weight*readWindow(phase)+(1-weight)*readWindow(other))*(1/32768.f);
     return original*dry+wet*(1-dry);
   }
   static float clamp(float x,float a,float b){return x<a?a:x>b?b:x;}
@@ -84,7 +84,7 @@ struct SwarmAudio {
     const int elapsed=fragmentLength-fragmentLeft--;
     // Frammento della reference con ingresso e coda morbidi, senza click.
     const float env=clamp(elapsed/900.f,0,1)*clamp(fragmentLeft/3600.f,0,1);
-    return env*sveglio3[fragment++%sampleCount]/32768.f;
+    return env*sveglio3[fragment++%sampleCount]*(1/32768.f);
   }
 
   // Riverbero piccolo (due comb smorzati e un allpass): code lunghe e morbide
@@ -97,18 +97,18 @@ struct SwarmAudio {
   static inline float dampA=0, dampB=0;
   static int16_t pcm(float x){return int16_t(clamp(x,-1,1)*32767);}
   float reverb(float x){
-    const float a=lineA[ia]/32768.f, b=lineB[ib]/32768.f;
+    const float a=lineA[ia]*(1/32768.f), b=lineB[ib]*(1/32768.f);
     dampA+=.32f*(a-dampA); dampB+=.32f*(b-dampB);   // la coda perde gli acuti
     lineA[ia]=pcm(x+.76f*dampA); if(++ia==combA)ia=0;
     lineB[ib]=pcm(x+.72f*dampB); if(++ib==combB)ib=0;
-    const float s=.5f*(a+b), delayed=lineC[ic]/32768.f;
+    const float s=.5f*(a+b), delayed=lineC[ic]*(1/32768.f);
     const float w=s+.5f*delayed;
     lineC[ic]=pcm(w); if(++ic==diffusion)ic=0;
     return delayed-.5f*w;
   }
 
   static float oscillator(float &p,float hz){
-    p+=hz/rate;
+    p+=hz*(1.f/rate);
     if(p>=1)p-=1;
     return creature_lab::detail::wave(p*creature_lab::detail::Tau);
   }
@@ -136,9 +136,9 @@ struct SwarmAudio {
   static float voice(Bell &b){
     if(!b.left)return 0;
     const int age=b.length-b.left;
-    const float tail=float(b.left--)/b.length, u=1-tail;
+    const float tail=float(b.left--)*creature_lab::detail::inverse(b.length), u=1-tail;
     const float f=clamp(b.hz*(1+(b.glide-1)*u*.65f),500,2000);
-    const float rise=clamp(float(age)/b.attack,0,1), onset=rise*rise*(3-2*rise);
+    const float rise=clamp(float(age)*creature_lab::detail::inverse(b.attack),0,1), onset=rise*rise*(3-2*rise);
     // Parziali armoniche (1, 2, 3) e una fondamentale appena stonata per il chorus.
     const float a=oscillator(b.phase[0],f);
     const float shimmer=oscillator(b.phase[3],f*1.004f);
@@ -204,7 +204,7 @@ struct SwarmAudio {
     const float e=clamp(t*100,0,1)*(1-t)*(1-t);
     // Urto secco, tensione verso l'alto e discesa ruvida senza scala di note.
     grain=1664525u*grain+1013904223u;
-    const float noise=float(grain>>16)/32768.f-1;
+    const float noise=float(grain>>16)*(1/32768.f)-1;
     air+=.39f*(noise-air);
     const float hz=(glass?650:510)+870*clamp(t*7,0,1)*(1-t)*(1-t)+air*90;
     const float a=oscillator(throat,hz),b=oscillator(edgePhase,1.93f*hz);
@@ -222,7 +222,7 @@ struct SwarmAudio {
     float t=1-float(replyLeft--)/(rate*3/4);
     replyPos+=.83f+.14f*replyStep+.24f*creature_lab::detail::wave(3.14159f*t);
     int n=int(replyPos);
-    return (sveglio3[n]+(replyPos-n)*(sveglio3[n+1]-sveglio3[n]))/32768.f*
+    return (sveglio3[n]+(replyPos-n)*(sveglio3[n+1]-sveglio3[n]))*(1/32768.f)*
            clamp(18*t,0,1)*clamp(2-2*t,0,1)*(.28f+.08f*replyStep);
   }
   float breath(){
@@ -237,7 +237,7 @@ struct SwarmAudio {
     const float pitch=508+94*lift-61*b+9*release*wobble;
     const float vowel=oscillator(snorePhase,pitch);
     const float halo=oscillator(throatPhase,2.008f*pitch+5*lift);
-    const float grain=sveglio3[2200+int(u*51000)]/32768.f;
+    const float grain=sveglio3[2200+int(u*51000)]*(1/32768.f);
     return (.072f*lift+.046f*release*(1+.19f*wobble))*(vowel+.31f*halo)
            +(.26f*lift+.14f*release)*grain;
   }
@@ -385,7 +385,7 @@ struct SwarmAudio {
     }
     --purrTicks;purrBreath+=purrBreathStep;
     const float fade=purrOn?(purrSoft?.9f:.4f):purrCut?.12f:purrSoft?1.6f:.9f;
-    purrGain=clamp(purrGain+(purrOn?1:-1)/(fade*rate),0,1);
+    purrGain=clamp(purrGain+(purrOn?1:-1)*creature_lab::detail::inverse(fade*rate),0,1);
     float tone=0;
     if(purrKind==purrBreathing){
       const float hz=440*(1+.004f*oscillator(purrPhase[4],.3f));
@@ -403,7 +403,7 @@ struct SwarmAudio {
       }
       for(auto &g:grains)if(g.left){
         // Finestra di Hann: ogni granello nasce e muore a zero.
-        const float u=float(g.length-g.left--)/g.length;
+        const float u=float(g.length-g.left--)*creature_lab::detail::inverse(g.length);
         tone+=g.size*(.5f-.5f*creature_lab::detail::wave(creature_lab::detail::Tau*(u+.25f)))*oscillator(g.phase,g.hz);
       }
       tone*=.62f;
@@ -417,7 +417,7 @@ struct SwarmAudio {
   float purrPhase[5]{},purrAt=0,purrTrem=0,purrWait=0,purrBreath=0,purrBreathStep=0;
   int purrTicks=0;
   uint32_t purrDice=1;
-  float dice(){purrDice^=purrDice<<13;purrDice^=purrDice>>17;purrDice^=purrDice<<5;return float(purrDice>>8)/16777216.f;}
+  float dice(){purrDice^=purrDice<<13;purrDice^=purrDice>>17;purrDice^=purrDice<<5;return float(purrDice>>8)*(1/16777216.f);}
   float duck=1;   // quanto resta della voce di fondo sotto paesaggio e fusa
 
   void render(int16_t *out,creature_lab::State state,bool muted){
@@ -467,32 +467,32 @@ struct SwarmAudio {
         const float envelope=clamp(u*14,0,1)*clamp((.76f-u)*2,0,1);
         const float h=oscillator(chewPhase,1020-550*u+30*(biteIndex%3));
         const int n=3300+(biteIndex%7)*815+int(u*2450);
-        mouth=envelope*(.102f*h+.50f*sveglio3[n]/32768.f);
+        mouth=envelope*(.102f*h+.50f*sveglio3[n]*(1/32768.f));
       }else nextBite=0;
       // Il fondo non scandisce note ripetute. Le voci brevi appartengono ai gesti.
       float source=0;
       if(state!=State::Morto){
         const int next=mainCursor+1==sampleCount?0:mainCursor+1;
-        source=(sveglio3[mainCursor]+fraction*(sveglio3[next]-sveglio3[mainCursor]))/32768.f;
+        source=(sveglio3[mainCursor]+fraction*(sveglio3[next]-sveglio3[mainCursor]))*(1/32768.f);
         if(animated)source=shifted(source);
         if(state==State::Storm){
           // Una pulsazione per ogni respiro della nube (1,5 s).
           const float tide=.5f+.5f*oscillator(swell,2.f/3);
-          const float echo=sveglio3[(mainCursor+sampleCount-3860)%sampleCount]/32768.f;
+          const float echo=sveglio3[(mainCursor+sampleCount-3860)%sampleCount]*(1/32768.f);
           source=(.71f+.26f*tide)*source+(.17f+.20f*gather)*echo;
         }else if(state==State::Unisono){
           // Le ottave e la quinta si aprono sul battito comune a 90 bpm.
           const float beat=.5f+.5f*oscillator(swell,1.5f);
           const float crest=beat*beat*beat;
           const float arc=.5f+.5f*oscillator(chorusPhase,.75f);
-          const float fifth=sveglio3[(mainCursor*3/2+2700)%sampleCount]/32768.f;
-          const float high=sveglio3[(mainCursor*2+5200)%sampleCount]/32768.f;
-          const float wide=sveglio3[(mainCursor+sampleCount-7000)%sampleCount]/32768.f;
+          const float fifth=sveglio3[(mainCursor*3/2+2700)%sampleCount]*(1/32768.f);
+          const float high=sveglio3[(mainCursor*2+5200)%sampleCount]*(1/32768.f);
+          const float wide=sveglio3[(mainCursor+sampleCount-7000)%sampleCount]*(1/32768.f);
           const float mass=(1.03f+.30f*crest)*source+(.37f+.28f*arc)*fifth+
             (.22f+.45f*crest+.19f*accent)*high+.28f*wide;
           pressure+=.08f*(mass-pressure);
           const float full=mass+.20f*(mass-pressure);
-          source=full/(1+.38f*(full<0?-full:full));
+          source=full*creature_lab::detail::inverse(1+.38f*(full<0?-full:full));
         }
         // La voce stanca cede e ondeggia senza spostare il battito radio.
         const float sway=oscillator(fatiguePhase,.47f+1.24f*tired);
@@ -507,7 +507,7 @@ struct SwarmAudio {
         if(alive){
           // Risposta della stessa registrazione, 158 ms più indietro.
           const int past=mainCursor>=3484?mainCursor-3484:sampleCount+mainCursor-3484;
-          source=(1-.35f*echo)*source+echo*sveglio3[past]/32768.f;
+          source=(1-.35f*echo)*source+echo*sveglio3[past]*(1/32768.f);
           if(resting)source=.045f*source+breath()*(1-.12f*tired*(1-sway));
           tone+=cutoff*(source-tone);
           source=tone+(.10f+.37f*bright)*(source-tone);

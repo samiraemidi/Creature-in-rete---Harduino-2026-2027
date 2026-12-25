@@ -412,7 +412,7 @@ Dalle osservazioni di Claudia: fusa incomprensibili, cerchio troppo circolare, s
 
 **Fusa.** Respiro del 32% ogni 1,5 s (24% ogni 3 s nel sonno), onde di 3-4 px, colore ambra e rosa sui pallini, dimezzato su quelli vinti. Suono scelto da Claudia: a granelli con meno di 100 pallini, di respiro da 100 (il primo limite era 50, alzato perché restava una finestra troppo stretta). Fino a 10 di nutrimento è Malato e non fa fusa, quindi i granelli si sentono con nutrimento 11-33.
 
-**Sonno** (`Pile`). Gravità vera, passo fisso di 12,5 ms, urti con rimbalzo 0,35-0,50, attrito diverso per pallino. Quando il mucchio è calmo si ferma del tutto. Con `sleepAbyss` la gravità agisce anche in profondità: è la lettura di «la gravità può far andare i pallini anche in fondo e non farmeli più vedere», da confermare con Claudia. Prima i pallini andavano verso il fondo ma restavano visibili.
+**Sonno** (`Pile`). Gravità vera, passo fisso di 12,5 ms (poi 17,5 ms al massimo, vedi sotto), urti con rimbalzo 0,35-0,50, attrito diverso per pallino. Quando il mucchio è calmo si ferma del tutto. Con `sleepAbyss` la gravità agisce anche in profondità: è la lettura di «la gravità può far andare i pallini anche in fondo e non farmeli più vedere», da confermare con Claudia. Prima i pallini andavano verso il fondo ma restavano visibili.
 
 Mentre dorme lo sciame non segue il dito e non mangia. Era già così; ora la regola sta in un punto solo, `followsFinger`, ed è coperta da `tests/sleep_pose.cpp`.
 
@@ -426,3 +426,36 @@ Mentre dorme lo sciame non segue il dito e non mangia. Era già così; ora la re
 La prima stesura scendeva a 22-25 fps. Hanno contato: niente posto a terra calcolato per chi vola, niente punti di scia nascosti, vicini cercati una volta per fotogramma, pezzi rari fuori dal ciclo del disegno.
 
 Test nuovi: `tests/swarm_motion.cpp` e `tests/purr_audio.cpp`. Solo al computer: inclinazioni e caduta in fondo nel sonno, livelli, assenza di click e saturazione. Da provare a mano: gli stessi movimenti sulla scheda e l’ascolto delle fusa.
+
+### Pallini stanchi e scatti, 25 dicembre 2026
+
+Claudia: «i pallini stancati che cadono dallo sciame non si devono muovere se non solo con la gravità. Esegui anche debug che va un po’ a scatti».
+
+**A terra.** Prima, durante una carezza, circa due terzi dei pallini a riposo si alzavano nello stormo; fusa e contraccolpo del tocco muovevano anche gli altri, e i pallini in volo urtavano senza farsi vedere quelli a terra. Ora chi è stanco è solo del mucchio (`settleTired`, `Pool::down`). Cade da dove vola e si rialza solo con l’energia. Eccezioni lasciate per scelta di progetto: Spaventato (tutto lo sciame arretra), Storm, Malato, Unisono, nascita. Nel sonno le fusa muovono ancora il mucchio.
+
+**Misura.** Il comando `misura` (`frame_bench.h`) ripete 17 scene con dito e inclinazione simulati su una creatura provvisoria. La partita è copiata prima e rimessa dopo. Intervallo fra un’immagine e l’altra in ms, obiettivo 33:
+
+| Scena, 300 pallini | Prima: mediana, 95°, 99°, massimo | Oltre 40 / 60 ms | Dopo: mediana, 95°, 99°, massimo | Oltre 40 / 60 ms |
+|---|---|---|---|---|
+| Sveglia ferma | 33, 33, 33, 34 | 0 / 0 | 33, 33, 33, 34 | 0 / 0 |
+| Carezza a stormo | 39, 42, 43, 44 | 55 / 0 | 32, 33, 34, 34 | 0 / 0 |
+| Stormo e fusa sonore | 46, 51, 56, 60 | 111 / 1 | 33, 38, 40, 41 | 2 / 0 |
+| Stanchi a terra, inclinando | 46, 69, 74, 75 | 149 / 29 | 33, 33, 34, 34 | 0 / 0 |
+| Stanchi e carezza | 45, 49, 50, 50 | 112 / 0 | 32, 34, 34, 34 | 0 / 0 |
+| Sonno inclinando | 41, 67, 110, 113 | 95 / 22 | 33, 33, 34, 34 | 0 / 0 |
+| Sonno e fusa sonore | 33, 48, 49, 50 | 60 / 0 | 33, 38, 40, 41 | 4 / 0 |
+| Storm | 38, 44, 46, 47 | 89 / 0 | 36, 42, 42, 43 | 76 / 0 |
+
+Sonno fermo, caduta in fondo, pasto, Gioco, suono casuale e salvataggio erano già a 33-35 ms e lo sono ancora. Così anche le scene con 60 pallini.
+
+**Cause.**
+- Sul CoreS3 divisione e radice sono funzioni lente in ROM, chiamate migliaia di volte per immagine. Ora `inverse` e `root` usano le istruzioni del processore. Il fotogramma di confronto è identico al precedente.
+- Negli urti a terra un’immagine lenta chiedeva più passi di fisica alla successiva, che diventava ancora più lenta. Ora due passi per immagine, quattro al massimo.
+- La cadenza ripartiva dal ritardo dell’immagine precedente. Ora è regolare.
+- L’audio teneva occupata la creatura per due blocchi di fila. Ora lascia un varco.
+
+Provato e scartato: copiare l’immagine sull’altro processore. Rendeva il display più irregolare.
+
+**Resta.** Storm muove 2048 punti più le loro compagne e ridisegna tutto lo schermo: circa 27 immagini al secondo. Per arrivare a 30 servirebbero meno punti, da decidere con Claudia. Movimento solo per pixel interi per le teste più grandi: invariato.
+
+**Vittorie dal seriale.** `vittorie N`, da 0 a 60 (`mostWins`). Test nuovo: `tests/tired.cpp`.

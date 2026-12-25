@@ -143,6 +143,16 @@ In preview usa Gravità X e Gravità Y. Inclinazione e rotazione spostano il pun
 
 Scorrere il dito, anche in cerchio, è una carezza: +1 di umore, al massimo ogni 2 s. Lo sciame risponde facendo le **fusa**: si gonfia e si stringe come un respiro, e onde ambra e rosa attraversano i pallini. Da sveglia li richiama anche in uno **stormo** che segue la traccia del dito, qualunque forma disegni, si allunga e si ricompatta. Al rilascio prosegue per inerzia e si scioglie. Nel sonno la carezza non sveglia e la ricarica passa da +1 ogni 10 s a +1 ogni 2,5 s, con fusa più lente e leggere. Un tocco breve sveglia al rilascio. Le fusa si sentono: **a granelli** con meno di 100 pallini, **di respiro** da 100 in su. Il suono si sceglie all’inizio della carezza e segue il volume della tendina. I valori del movimento sono `purrAwake` e `purrAsleep` in `creature.h`, quelli del suono sono `purrFew`, `purrLevel` e `purrSleepLevel` in `swarm_audio.h`. Dal Monitor seriale `fusa` le mostra per 8 secondi senza cambiare i bisogni; si può aggiungere `respiro`, `granelli`, `sonno` o `stormo` (un dito finto).
 
+## Pallini stanchi
+
+Sotto 100 di energia, tre pallini per ogni punto mancante si staccano dallo sciame, cadono da dove volano e restano a terra. Da quel momento li muove **solo la gravità**: rimbalzano, scivolano se inclini il CoreS3, si ammucchiano e si fermano. Carezza, stormo, fusa, dito e cibo non li toccano. Si rialzano solo quando l’energia risale, tre per punto, con un passaggio graduale. La regola è in `settleTired` in `creature.h`. Vale in Sveglio, Annoiato e Gioco. Spaventato, Storm, Malato, Unisono e la nascita usano invece tutto lo sciame, come prima.
+
+## Vittorie dal Monitor seriale
+
+`vittorie` mostra quante sono. `vittorie 14` le imposta, da 0 a 60: cinque pallini colorati per vittoria, a 60 sono tutti colorati. Cambiano anche il colore del prossimo gioco, il ritmo da imitare e il salvataggio su microSD. Nutrimento, umore, energia e socialità restano uguali. Se i pallini presenti sono meno dei colorati, gli altri arrivano mangiando. In Malato vale la regola di sempre: i colorati si perdono.
+
+`misura` cronometra ogni immagine in 17 scene per due minuti, con una creatura provvisoria. Alla fine la partita torna com’era.
+
 ## Sonno e gravità
 
 Chi dorme è un mucchio con peso, inerzia, urti e attrito. Non segue il dito e non mangia, nemmeno tenendo il dito fermo: la regola è `followsFinger` in `creature.h`. Inclinando la creatura scivola, si ammucchia contro la parete e si riversa. Con lo schermo verso l’alto un movimento fa cadere i pallini in fondo alla stanza, fino a sparire. Dopo 4 secondi di quiete, o con una carezza, riaffiorano. Il numero dei pallini e i bisogni non cambiano. Per tenerli sempre in vista metti `sleepAbyss=false` in `swarm_motion.h`; l’attesa è `sleepSurfaceS`.

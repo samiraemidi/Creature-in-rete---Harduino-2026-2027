@@ -343,6 +343,37 @@ constexpr Rgb Amber{255,132,53}, Yellow{255,226,92};
 constexpr Rgb Rose=Amber, Red{255,42,58}, White{252,252,252};
 
 inline float fract(float x) { return x - int(x); } // Argomenti non negativi.
+// Sul CoreS3 divisione e radice sono funzioni in ROM, lunghe centinaia di cicli: nei cicli
+// dei pallini erano la causa principale degli scatti. Il processore ha però una stima
+// immediata, che due o tre correzioni portano alla precisione normale. Solo per v > 0.
+inline float inverse(float v) {
+#if defined(__XTENSA__)
+    float y;
+    __asm__("recip0.s %0, %1" : "=f"(y) : "f"(v));
+    for (int k = 0; k < 3; ++k) {
+        float e = 1;
+        __asm__("msub.s %0, %1, %2" : "+f"(e) : "f"(v), "f"(y));
+        __asm__("madd.s %0, %1, %2" : "+f"(y) : "f"(y), "f"(e));
+    }
+    return y;
+#else
+    return 1 / v;
+#endif
+}
+inline float root(float v) {
+#if defined(__XTENSA__)
+    float y;
+    if (v < 1e-12f) return 0;
+    __asm__("rsqrt0.s %0, %1" : "=f"(y) : "f"(v));
+    for (int k = 0; k < 3; ++k) y += .5f * y * (1 - v * y * y);
+    return v * y;
+#else
+    return __builtin_sqrtf(v);
+#endif
+}
+#if defined(__XTENSA__)
+__attribute__((always_inline))
+#endif
 inline float wave(float angle) {
     // Approssimazione periodica del seno, senza dipendenze da libm.
     float turns = angle * (1.f / Tau); // evita la divisione nel percorso caldo su S3

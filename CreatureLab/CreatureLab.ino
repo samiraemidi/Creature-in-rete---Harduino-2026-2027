@@ -66,6 +66,7 @@ struct BusLock {
 #include "progress_sd.h"
 static progress::Journal journal;
 static lab::Creature creature;
+#include "frame_bench.h"
 alignas(4) static uint16_t pixels[lab::pixelCount];
 static lab::View view=lab::View::live;
 static uint32_t lastFrame=0,lastImu=0,touchStart=0;
@@ -197,8 +198,8 @@ static int savedWins=0;
 static uint32_t renderUs=0, transferUs=0, worstFrameUs=0, lastSoundRetry=0;
 static void routeAudio(uint32_t now){
   // CoreS3: ES7210 e AW88298 condividono I2S1. Mai aprire RX e TX insieme.
-  const bool listen=creature.rhythm.muted||panel.settings.volume==0||
-      (handPresent&&now-handChanged>=900&&creature.core.state()==creature_lab::State::Dorme);
+  const bool listen=!bench::sound()&&(creature.rhythm.muted||panel.settings.volume==0||
+      (handPresent&&now-handChanged>=900&&creature.core.state()==creature_lab::State::Dorme));
   if(!listenKnown||listen!=lastListen){
     listenKnown=true;lastListen=listen;
     Serial.printf("[AUDIO] %s (muto=%d volume=%d)\n",
@@ -352,8 +353,13 @@ static void audioTask(void*){
         if(queued<2){
           if(queued==0&&primed)++audioUnderruns;   // coda vuota mentre suonava: buco udibile
           if(creature.audio.remaining>0)speakerAt=millis();
-          for(int k=0;k<perSend;k++)
+          const uint32_t from=micros();
+          for(int k=0;k<perSend;k++){
+            // Fra un blocco e l'altro loop() può passare: due blocchi di fila lo fermavano 9 ms.
+            if(k){xSemaphoreGive(audioMutex);vTaskDelay(1);xSemaphoreTake(audioMutex,portMAX_DELAY);}
             creature.audio.render(buffers[next]+k*lab::SwarmAudio::block,creature.core.state(),false);
+          }
+          bench::sum.audio+=micros()-from;bench::sum.blocks+=perSend;
           card.mix(buffers[next],samples,creature.core.state(),creature.audio.bend);
           uint32_t peak=0,limited=0;
           for(int i=0;i<samples;++i){
@@ -363,7 +369,8 @@ static void audioTask(void*){
           }
           if(peak>peakPCM.load())peakPCM.store(peak);
           limitSamples+=limited;
-          if(M5.Speaker.playRaw(buffers[next],samples,lab::SwarmAudio::rate,false,1,0)){
+          // Nel varco lo speaker può essere stato spento: playRaw lo riaccenderebbe sopra il microfono.
+          if(audioWanted&&speakerReady&&M5.Speaker.playRaw(buffers[next],samples,lab::SwarmAudio::rate,false,1,0)){
             next=(next+1)%3;speakerPlayed=true;primed=true;audioBlocks+=perSend;fed=true;
           }else ++audioRejected;
         }
@@ -453,6 +460,8 @@ static void printHelp(){
   Serial.println("[CMD] respiro | vetro = prova i suoni del paesaggio (di solito uno a caso ogni 1-3 minuti)");
   Serial.println("[CMD] paesaggio = quando suona il prossimo e perche' aspetta | paesaggio 10 = fra 10 s");
   Serial.println("[CMD] fusa | fusa respiro | fusa granelli | aggiungi sonno = versione lenta, stormo = dito finto (8 s)");
+  Serial.println("[CMD] vittorie = quante sono | vittorie 14 = imposta (da 0 a 60), i bisogni non cambiano");
+  Serial.println("[CMD] misura = durata di ogni fotogramma in 17 scene, due minuti, la partita non cambia");
   Serial.println("[CMD] GIOCO: g gioco | u invito Unisono | t variante Storm | e energia 75/85 | n nutrimento 0");
 }
 
@@ -582,6 +591,28 @@ static void runLine(char *line){
     if(clean[9]){AudioLock lock;creature.planAmbient();creature.ambientAt=creature.now+1000*constrain(atoi(clean+10),0,300);}
     Serial.printf("[AUDIO] paesaggio: prossimo fra %ld s, attesa=%s, suonati=%u, interrotti=%u, volume=%d\n",
       long(int32_t(creature.ambientAt-creature.now)/1000),ambientReason(),creature.audio.ambients,creature.ambientCuts,panel.settings.volume);
+    return;
+  }
+  if(!strncmp(clean,"vittorie",8)&&(!clean[8]||clean[8]==' ')){
+    if(clean[8]){
+      const int wins=lab::Creature::parseWins(clean+9);
+      if(wins<0){
+        Serial.printf("[CMD] '%s' non va bene: scrivi un numero intero da 0 a %d, per esempio vittorie 14\n",clean+9,lab::Creature::mostWins);
+        return;
+      }
+      if(bench::on()||!creature.hasHatched()){
+        Serial.println(bench::on()?"[CMD] vittorie: aspetta la fine della misura":"[CMD] vittorie: prima la creatura deve nascere");
+        return;
+      }
+      AudioLock lock;creature.restoreWins(wins); // la microSD salva da sola entro un paio di secondi
+    }
+    Serial.printf("[CMD] vittorie=%d, pallini colorati=%d, visibili ora=%d su %d\n",creature.rewardDots/5,
+      creature.coloredDots(),creature.visibleColored(),3*int(creature.food));
+    return;
+  }
+  if(!strcmp(clean,"misura")){
+    if(bench::on()||view!=lab::View::live||panel.shown>0||unisono::attivo()||journal.phase)Serial.println("[MISURA] non adesso: vista live, tendina chiusa, fuori da Unisono");
+    else{BusLock bus;AudioLock lock;bench::begin(creature,creature.now);}
     return;
   }
   if(strcmp(clean,"stato")==0||strcmp(clean,"stati")==0){listStates();return;}
@@ -812,7 +843,7 @@ static Patch patches[patchRows];
 static int patchCount=0;
 static uint16_t *screenCopy=nullptr;
 static TaskHandle_t videoHandle=nullptr;
-static uint32_t lastPixels=0;
+static uint32_t lastPixels=0,waitUs=0;
 static std::atomic<uint32_t> sendUs{0};
 static std::atomic<int> readyPatches{0}; // fasce già copiate: l'invio non le supera mai
 
@@ -827,6 +858,7 @@ static void sendPatches(const uint16_t *source,bool parallel){
   }
   M5.Display.clearClipRect();M5.Display.endWrite();
   sendUs=micros()-begin;
+  bench::presented();
 }
 static void videoTask(void*){
   for(;;){
@@ -851,7 +883,11 @@ static void transferFrame(){
   static bool first=true;
   uint8_t left[rows],right[rows];
   lastPixels=0;
-  for(int y=0;y<rows;y++){
+  // Storm e Unisono cambiano tutto lo schermo: cercare le differenze sarebbe tempo perso.
+  const auto state=creature.core.state();
+  const bool whole=view==lab::View::live&&(state==creature_lab::State::Storm||state==creature_lab::State::Unisono);
+  if(whole)for(int y=0;y<rows;y++){left[y]=0;right[y]=cols;}
+  else for(int y=0;y<rows;y++){
     left[y]=cols;right[y]=0;
     for(int x=0;x<cols;x++){
       // Ogni passo è invertibile: un solo gruppo di pixel diverso cambia sempre l'impronta.
@@ -866,9 +902,11 @@ static void transferFrame(){
       }
     }
   }
-  first=false;
+  first=whole;
   // Il task video legge patches e screenCopy: si toccano solo a invio concluso.
+  const uint32_t asked=micros();
   if(busFree)xSemaphoreTake(busFree,portMAX_DELAY);
+  waitUs=micros()-asked;
   patchCount=0;
   for(int y=0;y<rows;){
     if(!right[y]){++y;continue;}
@@ -931,10 +969,12 @@ void loop(){
     }
 
     auto t=M5.Touch.getDetail();
+    if(bench::on())bench::drive(creature,journal,now);
     const bool dead=creature.core.state()==creature_lab::State::Morto;
     const auto before=panel.settings;
     static int lastX=0,lastY=0;
-    if(t.isPressed()){
+    if(bench::on())pressed=false; // il dito vero aspetta la fine della misura
+    else if(t.isPressed()){
       lastX=t.x;lastY=t.y;
       if(!pressed){
         pressed=true;touchStart=now;
@@ -950,7 +990,7 @@ void loop(){
     }
     if(t.isPressed())handChanged=now;
     creature.input.coperto=manualCover||(!panel.open&&!panel.captures()&&handPresent&&!t.isPressed()&&now-handChanged>=900);
-    creature.input.premuto=t.isPressed()&&!rebirthTouch;
+    if(!bench::on())creature.input.premuto=t.isPressed()&&!rebirthTouch;
     applyControls(before);
   }
 
@@ -984,8 +1024,10 @@ void loop(){
     if(freeLoop<1024)Serial.printf("[BOOT] WARN stack di loop() quasi finito: %u byte liberi (rischio crash)\n",freeLoop);
   }
   if(!displayReady||now-lastFrame<(panel.moving()||panel.open?16u:33u))return;
-  lastFrame=now;
+  // Cadenza regolare: il ritardo di un'immagine non sposta tutte le altre.
+  lastFrame=now-lastFrame<66&&!panel.moving()&&!panel.open?lastFrame+33:now;
   const uint32_t beginUpdate=micros();
+  bench::frame(beginUpdate);
   uint32_t logicUs=0;
   if(view==lab::View::live){
     static creature_lab::State loggedState=creature_lab::State::Nessuno;
@@ -996,8 +1038,10 @@ void loop(){
       if(preferencesReady)settings.putBool("saveSD",panel.saveEnabled);
       journal.savedAt=now-30000;
     }
-    journal.tick(creature,panel);
     logicUs=micros()-beginUpdate;
+    if(!bench::on())journal.tick(creature,panel);
+    else if(journal.phase)journal.advance(panel,now);
+    bench::phase.logic=logicUs;bench::phase.save=micros()-beginUpdate-logicUs;
     panel.tick(now,creature);
     const auto state=creature.core.state();
     if(state!=loggedState){
@@ -1022,6 +1066,7 @@ void loop(){
   const uint32_t beforeTransfer=micros();
   transferFrame();
   transferUs=micros()-beforeTransfer;
+  bench::phase.draw=renderUs;bench::phase.physics=creature.physicsUs;bench::phase.wait=waitUs;bench::phase.copy=transferUs-waitUs;
   if(renderUs+transferUs>worstFrameUs)worstFrameUs=renderUs+transferUs;
   stats.add(updateUs,renderUs,transferUs);
   const uint32_t frameMs=(updateUs+renderUs+transferUs)/1000;

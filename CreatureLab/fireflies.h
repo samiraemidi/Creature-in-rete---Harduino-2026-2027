@@ -11,13 +11,13 @@ constexpr Rgb white{255,255,255}, orange{255,124,27};
 inline float unit(int i,int salt){
     uint32_t v=uint32_t(i+1)*2654435761u+uint32_t(salt)*2246822519u;
     v^=v>>16; v*=2246822519u; v^=v>>13;
-    return float(v&65535u)/65535.f;
+    return float(v&65535u)*(1/65535.f);
 }
 // z negativo è il fondo della stanza. La camera resta al centro della faccia aperta.
 inline float flightZ(int i,float t){
     return -.32f+.68f*wave(i*2.39996f+t*(.57f+.06f*(i%9)))+.19f*wave(t*.93f+i*.71f);
 }
-inline float perspective(float z){return 1/(1-.43f*z);}
+inline float perspective(float z){return creature_lab::detail::inverse(1-.43f*z);}
 inline float depthLight(float z){
     const float l=.79f+.33f*z;return l<.24f?.24f:l>1?1:l;
 }
@@ -52,7 +52,7 @@ inline Point orbit(int i,float t){
 }
 inline Point target(float t){return orbit(17,t);}
 inline float folded(float displacement,float half){
-    float u=displacement/(4*half)+.25f;
+    float u=displacement*creature_lab::detail::inverse(4*half)+.25f;
     u-=int(u); if(u<0)u+=1;
     return half*(1-4*(u>.5f?u-.5f:.5f-u));
 }
@@ -67,7 +67,7 @@ inline Point burst(int i,float t,bool intrusive){
 inline float softWall(float p,float low,float high){
     const float over=p<low?low-p:p>high?p-high:0;
     if(over<=0)return p;
-    const float back=.45f*over/(1+over/45);
+    const float back=.45f*over/(1+over*(1/45.f));
     return p<low?low+back:high-back;
 }
 // Angolo di un vettore in radianti, senza libm. Errore sotto un centesimo di radiante.
@@ -137,14 +137,14 @@ inline Point jelly(int i,float t){
     const float r=radiusField*(2-radiusField);
     const float bend=angle+.21f*wave(2*angle+.51f*t)+.16f*wave(3*angle-.37f*t);
     const Point field={195*r*wave(bend+Tau/4),150*r*wave(bend)};
-    const float dist=bounded((field.x*field.x+field.y*field.y)/26300.f);
+    const float dist=bounded((field.x*field.x+field.y*field.y)*(1/26300.f));
     const float u=bounded((t-.36f*dist)/(1.64f-.36f*dist));
     const float radial=Tau*unit(i,16);
     const float radius=112*unit(i,13)*(1+.07f*wave(5*radial+.8f*t));
     const Point dome={radius*wave(radial+Tau/4),radius*wave(radial)};
-    const Point opening=between(dome,field,ease((u-.23f)/.35f));
+    const Point opening=between(dome,field,ease((u-.23f)*(1/.35f)));
     const float over=.60f+.50f*unit(i,6);
-    const float launch=(1+over)*ease(u/.66f)-over*ease((u-.66f)/.34f);
+    const float launch=(1+over)*ease(u*(1/.66f))-over*ease((u-.66f)*(1/.34f));
     const Point entry={opening.x*launch,opening.y*launch};
     if(t<1.6f)return entry;
     const int group=i%3, role=i%5;

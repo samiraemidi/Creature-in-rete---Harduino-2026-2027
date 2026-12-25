@@ -541,6 +541,24 @@ struct Creature {
   void restoreWins(int wins){
     rewardDots=wins*5;lostDots=0;invitationColor=wins%6;
   }
+  // Comando seriale "vittorie N". A 60 tutti i 300 pallini sono già colorati: oltre non cambia nulla.
+  static constexpr int mostWins=60;
+  // Da 0 a mostWins se il testo è un numero ammesso, altrimenti -1.
+  static int parseWins(const char *text){
+    int n=0;
+    if(!text||!*text)return -1;
+    for(;*text;++text){
+      if(*text<'0'||*text>'9')return -1;
+      n=n*10+(*text-'0');
+      if(n>mostWins)return -1;
+    }
+    return n;
+  }
+  // Colorati che si vedono ora: con pochi pallini gli altri arrivano mangiando.
+  int visibleColored() const {
+    const int present=3*int(clamp(food,0,100))-1,won=coloredDots();
+    return present<0?0:won<present?won:present;
+  }
   fireflies::Point invitation() const {
     using namespace fireflies;
     const float t=flightClock;
@@ -666,32 +684,34 @@ struct Creature {
     return 2*fireflies::ease(purrBreath<.42f?purrBreath/.42f:(1-purrBreath)/.58f)-1;
   }
   struct Warm {float mix=0,pink=0;};
-  // Sposta e illumina un pallino già in posizione. lying: 0 in volo, 1 a terra.
-  Warm applyPurr(float &px,float &py,float &strength,float lying,float &gain) const {
+  struct {float amount=0,each=0,tremble=0,swell=0,reach=0;} purrNow; // uguale per tutti: una volta per immagine
+  // Sposta e illumina un pallino già in posizione.
+  Warm applyPurr(float &px,float &py,float &strength,float &gain) const {
     using namespace fireflies;
     const auto &k=purring();
-    const float amount=ease(purr);
+    const float amount=purrNow.amount;
     const bool asleep=core.state()==creature_lab::State::Dorme;
-    const float dx=px-purrX,dy=py-purrY,distance=__builtin_sqrtf(dx*dx+dy*dy);
+    const float dx=px-purrX,dy=py-purrY,distance=creature_lab::detail::root(dx*dx+dy*dy);
     // In volo l'onda parte dal centro; nello stormo e nel mucchio lo percorre per il lungo.
     const float across=.8f*dx+.6f*dy, along=asleep?dx:distance+(across-distance)*flock.amount;
-    const float turn=along/k.waveLength-purrWave+9; // sempre positivo
+    const float each=purrNow.each;
+    const float turn=along*each-purrWave+9; // sempre positivo
     const float crest=wave(Tau*(turn-int(turn))),up=.5f+.5f*crest;
-    const float tremble=k.buzz*wave(Tau*purrBuzz);
-    const float reach=distance>1?1/distance:0;
-    const float size=.5f*k.breath*(purrSwell()-.15f)*(1-.4f*flock.amount);
+    const float tremble=purrNow.tremble;
+    const float reach=distance>1?creature_lab::detail::inverse(distance):0;
+    const float size=.5f*k.breath*(purrNow.swell-.15f)*(1-.4f*flock.amount);
     if(asleep){
       // Il mucchio si solleva come un fianco che respira, contro la gravità.
-      const float u=bounded(1-distance*distance/(purrReach*purrReach));
-      const float lift=k.dome*u*(.5f+.5f*purrSwell())+k.swell*up+tremble;
+      const float u=bounded(1-distance*distance*purrNow.reach);
+      const float lift=k.dome*u*(.5f+.5f*purrNow.swell)+k.swell*up+tremble;
       const float gx=clamp(tilt,-1,1),gy=1-(gx<0?-gx:gx);
       px+=amount*(size*dx*gy-lift*gx);py+=amount*(size*dy*(1-gy)-lift*gy);
     }else{
       px+=amount*(size*dx+k.swell*crest*dx*reach-tremble*dy*reach);
-      py+=amount*((size*dy+k.swell*crest*dy*reach)*(1-.6f*lying)+tremble*dx*reach-3*lying*up);
+      py+=amount*(size*dy+k.swell*crest*dy*reach+tremble*dx*reach);
     }
     gain=amount*k.light*(.25f+up*up);strength=clamp(strength+gain,0,1);
-    const float tint=.5f+.5f*wave(Tau*(turn-int(turn))*.5f+1.3f*along/k.waveLength);
+    const float tint=.5f+.5f*wave(Tau*(turn-int(turn))*.5f+1.3f*along*each);
     return {amount*k.warmth*(.45f+.55f*up*up),tint};
   }
   // Pezzi rari del disegno, tenuti fuori dal ciclo dei punti: così il ciclo resta nella
@@ -714,9 +734,13 @@ struct Creature {
       warm={kept->mix*(1/255.f),kept->pink*(1/255.f)};
       return;
     }
-    const float x0=px,y0=py;
+    const float x0=px,y0=py,light0=strength;
     float gain=0;
-    warm=applyPurr(px,py,strength,sleeping?1:restAmount(i)*(1-(flock.amount>0&&kept?motion::pool().birds[i].weight:0)),gain);
+    warm=applyPurr(px,py,strength,gain);
+    const float flying=sleeping?1:1-restAmount(i); // da svegli chi è a terra non partecipa
+    if(flying<1){
+      px=x0+(px-x0)*flying;py=y0+(py-y0)*flying;strength=light0+(strength-light0)*flying;gain*=flying;warm.mix*=flying;
+    }
     if(tail&&kept)*kept={int8_t(clamp(8*(px-x0),-127,127)),int8_t(clamp(8*(py-y0),-127,127)),
       uint8_t(255*clamp(gain,0,1)),uint8_t(255*warm.mix),uint8_t(255*warm.pink)};
   }
@@ -731,7 +755,8 @@ struct Creature {
     using namespace fireflies;
     if(sleeping)return sight(i);
     float veil=waking<1.6f?1-(1-motion::pool().veil[i]/255.f)*(1-ease(waking/1.6f)):1;
-    if(resting>.05f)veil*=1-restAmount(i)*(1-sight(i));
+    const float tired=resting>.05f?restAmount(i):0;
+    if(tired>0)veil*=1-tired*(1-sight(i));
     return veil;
   }
   // Centro e raggio di ciò che fa le fusa.
@@ -746,6 +771,9 @@ struct Creature {
       purrX=centerX+swayX+(flock.centerX-centerX-swayX)*flock.amount;
       purrY=centerY+swayY+(flock.centerY-centerY-swayY)*flock.amount;
     }
+    const auto &k=purring();
+    purrNow={fireflies::ease(purr),1/k.waveLength,k.buzz*creature_lab::detail::wave(creature_lab::detail::Tau*purrBuzz),
+      purrSwell(),purrReach>0?1/(purrReach*purrReach):0};
   }
   // ---- fine della risposta visiva ----
   // Il pallino appena nato dal cibo salta ad arco dal bordo del pasto e ci ricade,
@@ -907,6 +935,33 @@ struct Creature {
   // Chi segue il dito e mangia. Dorme non c'è: nel sonno i pallini obbediscono solo alla gravità
   // (Claudia: "i pallini che dormono non seguono il dito e non mangiano"). Unico punto della regola.
   static bool followsFinger(creature_lab::State s){return freeFlight(s)||s==creature_lab::State::Malato;}
+  // Il pallino i lascia il volo: parte da dove si vede, con la sua velocità. Poi decide la gravità.
+  void letFall(int i){
+    auto &g=motion::pool().grains[i];
+    const auto v=vanishing();const auto &head=lastHeads[i];
+    const float k=1/fireflies::perspective(motion::Pile::depth(g.z)),r=motion::Pile::radius(i);
+    g.x=clamp(v.x+(head.x-centerX-v.x)*k,r-motion::Pile::wall,motion::Pile::wall-r);
+    g.y=clamp(v.y+(head.y-centerY-v.y)*k,r-motion::Pile::floor,motion::Pile::floor-r);
+    g.vx=clamp(1.5f*head.vx,-90,90);g.vy=clamp(1.5f*head.vy,-90,90);g.vz=0;
+  }
+  // Da sveglia. Chi è stanco (restAmount > 0) cade una volta sola e resta al mucchio: carezza,
+  // stormo, fusa, dito e cibo non lo toccano. Si rialza solo quando l'energia risale.
+  // Spaventato, Malato, Unisono e nascita usano tutto lo sciame: all'uscita gli stanchi ricadono.
+  void settleTired(creature_lab::State state,int count){
+    using creature_lab::State;
+    auto &p=motion::pool();
+    const bool gathered=state==State::Spaventato||state==State::Malato||state==State::Unisono||state==State::Nascita||state==State::Nessuno||state==State::Morto;
+    for(int i=0;i<motion::most;++i){
+      const bool tired=!gathered&&i<count&&restAmount(i)>0;
+      if(tired&&!p.down[i]){
+        const bool fed=lastMealAt&&now-lastMealAt<400&&i>=count-3; // appena nato dal cibo: cade da lì
+        if(fed)lastHeads[i]={int16_t(fingerX),int16_t(fingerY),0,0};
+        motion::Pile::lay(p.grains[i],i,sleepSeed);
+        if(state!=State::Storm&&(fed||i<lastCount)){letFall(i);pile.disturb();}
+      }
+      p.down[i]=tired;
+    }
+  }
   CREATURE_APART void moveSwarm(){
     using creature_lab::State;
     const auto state=core.state();
@@ -920,23 +975,18 @@ struct Creature {
     else{
       const bool first=!pile.ready;
       if(first){
-        for(int i=0;i<motion::most;++i)motion::Pile::lay(p.grains[i],i,sleepSeed);
+        for(int i=0;i<motion::most;++i){motion::Pile::lay(p.grains[i],i,sleepSeed);p.down[i]=0;}
         pile=motion::Pile{};pile.ready=true;
         if(!dropAsleep)pile.age=9; // già a terra
       }
-      if(dropAsleep&&state==State::Dorme){
+      if(state==State::Dorme){
         // Chi era in volo cade da dove si vede, con la sua velocità, e rimbalza.
-        const auto v=vanishing();
-        for(int i=0;i<lastCount&&i<motion::most;++i){
-          if(!first&&restAmount(i)>.5f)continue;
-          auto &g=p.grains[i];
-          const float k=fireflies::perspective(motion::Pile::depth(g.z)),r=motion::Pile::radius(i);
-          g.x=clamp(v.x+(lastHeads[i].x-centerX-v.x)/k,r-motion::Pile::wall,motion::Pile::wall-r);
-          g.y=clamp(v.y+(lastHeads[i].y-centerY-v.y)/k,r-motion::Pile::floor,motion::Pile::floor-r);
-          g.vx=clamp(1.5f*lastHeads[i].vx,-90,90);g.vy=clamp(1.5f*lastHeads[i].vy,-90,90);g.vz=0;
+        for(int i=0;i<motion::most;++i){
+          if(dropAsleep&&!p.down[i]&&i<lastCount)letFall(i);
+          p.down[i]=1;
         }
-        pile.age=0;pile.disturb();
-      }
+        if(dropAsleep){pile.age=0;pile.disturb();}
+      }else settleTired(state,count);
       pile.step(tilt,tiltY,state==State::Dorme?facing:0,purrOn||state!=State::Dorme,seconds,count>1?count:1);
     }
     // Chi si sveglia in fondo riprende luce mentre torna.
@@ -1331,8 +1381,15 @@ struct Creature {
     // Il paesaggio cede a qualsiasi altro suono e agli stati in cui non è ammesso.
     updateAmbient(state);
   }
+  uint32_t physicsUs=0; // durata dell'ultima fisica, solo sulla scheda
   void render(uint16_t* out){
+#if defined(ARDUINO)
+    const uint32_t from=micros();
+#endif
     moveSwarm();
+#if defined(ARDUINO)
+    physicsUs=micros()-from;
+#endif
     const auto state=core.state();
     const auto frame=core.frame(now,int(clamp(food,0,100)+.5f));
     const uint32_t pause=state==creature_lab::State::Malato?collisionPauseMs:0;
@@ -1434,6 +1491,10 @@ struct Creature {
       static Point displacement[300];
       const bool entering=live&&entryCount&&entryAge<2.8f;
       const bool firstFrame=!lastCount;
+      const float settledEntry=1-ease(entryAge/2.8f);
+      const float recoil=1/(1+1.55f*retreat*retreat);
+      const bool canRest=state==State::Sveglio||state==State::Spaventato||game||boredState;
+      const float perSecond=frameMs?333.f/frameMs:0;
 
       const auto gameInk=gamePalette[storm?stormColor:invitationColor];
       // I due tipi di scia non sono mai attivi insieme.
@@ -1499,7 +1560,7 @@ struct Creature {
             if(cloudMix<=0)pos=burst(i,seconds,false);
             else {
               Point q=cloud(i,currents);
-              float u=q.x/150.f,v=q.y/110.f;
+              float u=q.x*(1/150.f),v=q.y*(1/110.f);
               u+=.22f*wave(seed+v*(3+stormIndex%4)+seconds*1.7f);
               v+=.19f*wave(u*4-seconds*1.3f+seed);
               Point current={148*(cs*u-sn*v),108*(sn*u+cs*v)};
@@ -1553,7 +1614,7 @@ struct Creature {
           }
           // Due compagne della stessa corrente, con fase e traiettoria proprie.
           if(storm&&brightness*(1-returning)>.04f){
-            float spread=ease(seconds/.44f)*(1-pulling);
+            float spread=ease(seconds*(1/.44f))*(1-pulling);
             float a=i*2.39996f+seconds*(1.1f+.14f*(i%9));
             for(int j=0;j<2;j++){
               int sx=x+roundPixel(spread*(8+i%27)*wave(a+3.7f*j));
@@ -1644,6 +1705,8 @@ struct Creature {
 
           float sickZ=0;
           Point pos;
+          const float tired=canRest?restAmount(i):0;
+          const bool grounded=tired>=1&&state!=State::Spaventato; // del volo non serve calcolare nulla
           if(freeFlight(state)&&i==0&&!(finishingCalm&&seconds<3)){
             if(!tail)paintBeacon(invitation());
             continue;
@@ -1672,8 +1735,8 @@ struct Creature {
             if(age<0)continue;
             const Point path=orbit(i,(clock-lag)*speed);
             pos=hatching(i,age,{ox+path.x*awakeScale*awakeSpread,oy+path.y*awakeScale});
-          }else pos=orbit(i,(clock-lag)*speed);
-          if(state==State::Spaventato||(live&&finishingCalm&&seconds<4)){
+          }else pos=grounded?Point{0,0}:orbit(i,(clock-lag)*speed);
+          if(!grounded&&(state==State::Spaventato||(live&&finishingCalm&&seconds<4))){
             const int group=i%creature_lab::Core::calmGroups;
             const float delay=.64f*unit(i,23);
             const float settling=live&&group<core.soothed()
@@ -1691,7 +1754,7 @@ struct Creature {
           }
           float px=centerX+offsetX+joltX+pos.x*size*stretch*radius;
           float py=centerY+offsetY+joltY+pos.y*size*radius;
-          float z=flightZ(i,(clock-lag)*speed);
+          float z=grounded?0:flightZ(i,(clock-lag)*speed);
           if(state==State::Spaventato)z=.62f*z-retreat;
           if(sickState)z=sickZ;
           if(birth)z*=1-ease((sinceTap-lag-2)/1.4f)+ease((sinceTap-lag-5)/1.7f);
@@ -1700,7 +1763,7 @@ struct Creature {
             const float k=perspective(z);
             px=centerX+(px-centerX)*k;py=centerY+(py-centerY)*k;
           }
-          if(!sleeping&&!sickState){
+          if(!sleeping&&!sickState&&!grounded){
             // Alla nascita il peso arriva solo quando lo sciame si alza dal pasto.
             const float free=birth?ease((sinceTap-lag-5)/1.7f):1;
             const Point air=aloft(i,{px-centerX,py-centerY},game?0:1);
@@ -1709,22 +1772,20 @@ struct Creature {
           if(sickState){
             px=clamp(px,3,width-4);py=clamp(py,3,height-4);
           }
-          if(state==State::Sveglio||state==State::Spaventato||game||boredState){
-            const float rest=restAmount(i)*(1-retreat);
-            if(rest>0){ // chi vola non ha bisogno del suo posto a terra
-              const auto perch=sleepingPlace(i);
-              px+=(centerX+perch.x-px)*rest;py+=(centerY+perch.y-py)*rest;z+=(floorZ(i)-z)*rest;
-            }
-          }
+          // Sotto il dito lo sciame arretra: chi è a terra no. Solo lo spavento vero solleva tutti.
           if(retreat>.001f&&(state==State::Spaventato||freeFlight(state))){
-            const float depth=1/(1+1.55f*retreat*retreat);
-            px=centerX+(px-centerX)*depth-52*cameraX*(1-depth);
-            py=centerY+(py-centerY)*depth-32*cameraY*(1-depth);
-            strength*=1-.24f*retreat;
+            px=centerX+(px-centerX)*recoil-52*cameraX*(1-recoil);
+            py=centerY+(py-centerY)*recoil-32*cameraY*(1-recoil);
+            strength*=1-.24f*retreat*(state==State::Spaventato?1:1-tired);
+          }
+          if(tired>0){ // chi vola non ha bisogno del suo posto a terra
+            const float rest=state==State::Spaventato?tired*(1-retreat):tired;
+            const auto perch=sleepingPlace(i);
+            px+=(centerX+perch.x-px)*rest;py+=(centerY+perch.y-py)*rest;z+=(floorZ(i)-z)*rest;
           }
           float approach=0;
           if((freeFlight(state)||sickState)&&live&&curiosity>.002f){
-            approach=ease((curiosity-.12f-.53f*unit(i,5))/.35f)*(sickState?1:1-restAmount(i));
+            approach=ease((curiosity-.12f-.53f*unit(i,5))*(1/.35f))*(1-tired);
             const float phase=i*2.39996f+now*.001f*(.45f+.35f*unit(i,8));
             const float bite=29+17*unit(i,6)+4*wave((now-holdStart)*.0462f+i*.11f);
             px+=(fingerX+bite*wave(phase)-px)*approach;
@@ -1732,8 +1793,8 @@ struct Creature {
           }
           if((flocking||(live&&!tail&&freeFlight(state)))&&i>0&&i<motion::most)joinFlock(i,tail,px,py,z,clock);
           Warm warm;
-          if(purrs&&(freeFlight(state)||sleeping))purrPoint(i,tail,px,py,strength,sleeping,warm);
-          const float leap=live&&!tail&&i>=count-3&&(freeFlight(state)||sickState)?hopPhase(count-1-i):-1;
+          if(purrs&&!grounded&&(freeFlight(state)||sleeping))purrPoint(i,tail,px,py,strength,sleeping,warm);
+          const float leap=live&&!tail&&i>=count-3&&(sickState||(freeFlight(state)&&tired<=0))?hopPhase(count-1-i):-1;
           if(leap>=0){
             const float seat=i*2.39996f+now*.001f*(.45f+.35f*unit(i,8)), table=29+17*unit(i,6);
             float angle=seat,distance=table;
@@ -1798,7 +1859,8 @@ struct Creature {
               displacement[i]={origin.x-px,origin.y-py};
             }
             const float k=3.6f+2.7f*unit(i,8), z=k*entryAge;
-            const float decay=(1-ease(entryAge/2.8f))/(1+z+.5f*z*z+z*z*z/6);
+            // Chi è a terra non scivola verso il nuovo stato: è già caduto da dov'era.
+            const float decay=(state==State::Spaventato?1:1-tired)*settledEntry*creature_lab::detail::inverse(1+z+.5f*z*z+z*z*z*(1/6.f));
             const float bank=wave(entryAge*(2+unit(i,12)))*(.4f*unit(i,4)-.2f);
             const auto d=displacement[i];
             const Point v={3.f*origin.vx,3.f*origin.vy};
@@ -1809,8 +1871,8 @@ struct Creature {
           if(live&&!tail&&i<300){
             auto &head=lastHeads[i];
             if(frameMs&&i<lastCount){
-              head.vx=int8_t(clamp((x-head.x)*333.f/frameMs,-110,110));
-              head.vy=int8_t(clamp((y-head.y)*333.f/frameMs,-110,110));
+              head.vx=int8_t(clamp((x-head.x)*perSecond,-110,110));
+              head.vy=int8_t(clamp((y-head.y)*perSecond,-110,110));
             }
             head.x=int16_t(x);head.y=int16_t(y);
           }
@@ -1887,7 +1949,7 @@ struct Creature {
             for(int x=-52;x<=52;++x){
               const int column=fingerX+x, d=x*x+y*y;
               if(d>=2704||column<0||column>=width-1)continue;
-              const float glow=power*(1-d/2704.f);
+              const float glow=power*(1-d*(1/2704.f));
               const int add5=int(glow*31.875f+.5f), add6=int(glow*63.75f+.5f);
               if(!add6)continue;
               auto &pixel=out[row*width+column];
